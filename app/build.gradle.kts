@@ -217,6 +217,8 @@ dependencies {
 
     // Coil 3
     implementation(libs.coil.compose)
+    implementation(libs.coil.gif)
+    implementation(libs.zoomimage.compose.coil3)
     implementation(libs.coil.network.okhttp)
 
     testImplementation(libs.junit)

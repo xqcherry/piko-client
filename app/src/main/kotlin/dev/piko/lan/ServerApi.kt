@@ -13,9 +13,12 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
+import java.io.File
 import java.io.IOException
 import java.net.InetSocketAddress
 import java.net.Proxy
+import java.nio.file.Files
+import java.nio.file.StandardOpenOption
 import java.security.MessageDigest
 import java.security.cert.CertificateException
 import java.security.cert.X509Certificate
@@ -81,6 +84,8 @@ internal class ServerApi private constructor(
     constructor(server: SavedServer) : this(ServerAddress.parse(server.address), server.fingerprint, server.token)
 
     val revoked = MutableStateFlow(false)
+    @Volatile var supportsImages = false
+        private set
     private val closed = AtomicBoolean()
     private val trust = PinnedIdentity(fingerprint)
     private val http = OkHttpClient.Builder()
@@ -124,6 +129,7 @@ internal class ServerApi private constructor(
         val info = json<ServerInfo>(request("info"))
         info.validate()
         if (info.serverId != serverId) throw ServerException(Problem.FINGERPRINT)
+        supportsImages = info.supportsImages
     }
 
     suspend fun libraries(): List<Library> {
@@ -133,17 +139,32 @@ internal class ServerApi private constructor(
         return items
     }
 
-    suspend fun page(folderId: String, recursive: Boolean, cursor: String = ""): MediaPage {
-        val route = if (recursive) "videos" else "files"
+    /** The default must remain video-only: the feed uses it even in a mixed library. */
+    suspend fun page(
+        folderId: String,
+        recursive: Boolean,
+        cursor: String = "",
+        filter: MediaFilter = MediaFilter.VIDEOS,
+    ): MediaPage {
+        val mixedApi = supportsImages
+        if (!mixedApi && filter == MediaFilter.IMAGES) throw ServerException(Problem.UNSUPPORTED)
+        val route = when {
+            !recursive -> "files"
+            mixedApi && filter != MediaFilter.VIDEOS -> "media"
+            else -> "videos"
+        }
+        val kind = if (mixedApi && route != "videos") "&kind=${filter.wire}" else ""
         val next = if (cursor.isBlank()) "" else "&cursor=${safeId(cursor)}"
-        val result = json<MediaPage>(request("$route?folderId=${safeId(folderId)}&limit=150$next"))
+        val result = json<MediaPage>(request("$route?folderId=${safeId(folderId)}&limit=150$kind$next"))
         if (result.nextCursor.isNotEmpty()) safeId(result.nextCursor)
         if (result.items.size > 150 || (result.items.isEmpty() && result.nextCursor.isNotEmpty())) {
             throw ServerException(Problem.UNSUPPORTED)
         }
         for (file in result.items) {
             safeId(file.id)
-            if (file.folder && recursive || !file.folder && file.kind != "video" ||
+            safeId(file.parentId)
+            if (file.folder && recursive || !filter.accepts(file) || file.image && !mixedApi ||
+                file.parentName.length > 1024 || file.width < 0 || file.height < 0 ||
                 file.size < 0 || file.durationMs < 0 || file.name.length > 1024 ||
                 (!file.folder && !file.version.matches(Regex("[a-zA-Z0-9_-]{1,80}")))
             ) throw ServerException(Problem.UNSUPPORTED)
@@ -155,13 +176,34 @@ internal class ServerApi private constructor(
         fetch(request("thumbnail/${safeId(item.id)}").header("If-Match", "\"${item.version}\""), 1024 * 1024)
 
     suspend fun range(item: Media, start: Long, length: Int): ByteArray {
-        require(start >= 0 && length in 1..BLOCK_BYTES && start <= item.size - length)
+        require(item.video && start >= 0 && length in 1..BLOCK_BYTES && start <= item.size - length)
         val end = start + length - 1
         val req = request("stream/${safeId(item.id)}")
             .header("Range", "bytes=$start-$end")
             .header("Accept-Encoding", "identity")
             .header("If-Match", "\"${item.version}\"")
         return fetch(req, length, "bytes $start-$end/${item.size}")
+    }
+
+    /** Stream into an existing private staging file, never via the cloud image loader.
+     * A late callback cannot recreate a file already unlinked by the viewer. */
+    suspend fun original(item: Media, destination: File) {
+        if (!item.image || !supportsImages || item.size !in 1L..MAX_IMAGE_BYTES) throw ServerException(Problem.IMAGE)
+        val req = request("image/${safeId(item.id)}")
+            .header("Accept-Encoding", "identity")
+            .header("If-Match", "\"${item.version}\"")
+        execute(req, timeoutSeconds = 120) { response ->
+            if (response.code != 200 || response.header("ETag") != "\"${item.version}\"" ||
+                response.body.contentLength() != item.size ||
+                response.header("Content-Type") !in IMAGE_TYPES
+            ) throw ServerException(Problem.IMAGE)
+            val output = Files.newOutputStream(
+                destination.toPath(), StandardOpenOption.WRITE, StandardOpenOption.TRUNCATE_EXISTING,
+            )
+            output.use {
+                if (response.body.byteStream().copyTo(it, 64 * 1024) != item.size) throw ServerException(Problem.IMAGE)
+            }
+        }
     }
 
     private suspend inline fun <reified T> json(req: Request.Builder): T {
@@ -175,12 +217,25 @@ internal class ServerApi private constructor(
         }
     }
 
+    private suspend fun fetch(builder: Request.Builder, limit: Int, range: String? = null): ByteArray =
+        execute(builder) { res ->
+            if (range != null && (res.code != 206 || res.header("Content-Range") != range)) {
+                throw ServerException(Problem.UNSUPPORTED)
+            }
+            val source = res.body.source()
+            if (source.request(limit + 1L)) throw ServerException(Problem.UNSUPPORTED)
+            source.readByteArray().also {
+                if (range != null && it.size != limit) throw IOException("Truncated media block")
+            }
+        }
+
     // Always read bounded responses on OkHttp's dispatcher. Cancellation owns the call, not
     // the response stream: the callback is the sole reader and closes it on every path.
-    private suspend fun fetch(builder: Request.Builder, limit: Int, range: String? = null): ByteArray =
+    private suspend fun <T> execute(builder: Request.Builder, timeoutSeconds: Long = 20, read: (Response) -> T): T =
         suspendCancellableCoroutine { continuation ->
             if (closed.get()) throw IOException("Closed")
             val call = http.newCall(builder.build())
+            call.timeout().timeout(timeoutSeconds, TimeUnit.SECONDS)
             continuation.invokeOnCancellation {
                 http.dispatcher.executorService.execute { call.cancel() }
             }
@@ -202,14 +257,7 @@ internal class ServerApi private constructor(
                                 410 -> throw ServerException(Problem.EXPIRED)
                             }
                             if (!res.isSuccessful) throw ServerException(Problem.OFFLINE)
-                            if (range != null && (res.code != 206 || res.header("Content-Range") != range)) {
-                                throw ServerException(Problem.UNSUPPORTED)
-                            }
-                            val source = res.body.source()
-                            if (source.request(limit + 1L)) throw ServerException(Problem.UNSUPPORTED)
-                            source.readByteArray().also {
-                                if (range != null && it.size != limit) throw IOException("Truncated media block")
-                            }
+                            read(res)
                         }
                     }
                     continuation.resumeWith(result)
@@ -228,3 +276,5 @@ internal class ServerApi private constructor(
 }
 
 internal const val BLOCK_BYTES = 512 * 1024
+private const val MAX_IMAGE_BYTES = 128L * 1024 * 1024
+private val IMAGE_TYPES = setOf("image/jpeg", "image/png", "image/gif", "image/webp")

@@ -144,7 +144,7 @@ internal fun playLabel(playing: Boolean) =
     else tr("播放", "Play", "再生", "재생", "播放")
 
 @Composable
-internal fun BoxScope.MovieHeader(title: String, onBack: () -> Unit) {
+internal fun BoxScope.MovieHeader(title: String, onBack: () -> Unit, counter: String? = null) {
     Row(
         Modifier.align(Alignment.TopCenter).fillMaxWidth()
             .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.76f), Color.Transparent)))
@@ -152,7 +152,10 @@ internal fun BoxScope.MovieHeader(title: String, onBack: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         TooltipIconButton(Icons.AutoMirrored.Outlined.ArrowBack, tr("返回", "Back", "戻る", "뒤로", "返回"), onBack, tint = Color.White)
-        Text(title, color = Color.White, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(title, Modifier.weight(1f), color = Color.White, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (counter != null) Text(
+            counter, Modifier.padding(start = 12.dp), color = Color.White, style = MaterialTheme.typography.labelLarge,
+        )
     }
 }
 

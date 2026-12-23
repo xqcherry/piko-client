@@ -8,6 +8,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 import java.io.File
+import java.nio.file.Files
 import java.security.MessageDigest
 import java.security.cert.CertificateException
 import javax.net.ssl.SSLHandshakeException
@@ -92,7 +93,8 @@ class ServerProtocolTest {
             assertEquals(Problem.EXPIRED, (replay as ServerException).problem)
             ServerApi(server).use { api ->
                 api.check(server.serverId)
-                val lib = api.libraries().first()
+                val libraries = api.libraries()
+                val lib = libraries.first()
                 val folder = api.page(lib.id, false)
                 val files = api.page(lib.id, true)
                 assertTrue(folder.items.any { it.folder })
@@ -107,7 +109,46 @@ class ServerProtocolTest {
                 assertEquals(21, api.range(item, item.size - 21, 21).size)
                 val stale = runCatching { api.range(item.copy(version = "old"), 0L, 128) }.exceptionOrNull()
                 assertEquals(Problem.MISSING, (stale as ServerException).problem)
+                if (System.getenv("PIKO_TEST_IMAGES") == "1") {
+                    assertTrue(api.supportsImages)
+                    verifyImages(api, libraries.first { it.includeImages && it.videos > 0 })
+                } else if (!api.supportsImages) {
+                    assertEquals(files.items, api.page(lib.id, true, filter = MediaFilter.ALL).items)
+                }
             }
+        }
+    }
+
+    private suspend fun verifyImages(api: ServerApi, lib: Library) {
+        val all = api.page(lib.id, true, filter = MediaFilter.ALL)
+        assertEquals(lib.videos + lib.images, all.items.size)
+        val movies = api.page(lib.id, true)
+        assertEquals(all.items.filter { it.video }, movies.items)
+        val photos = api.page(lib.id, true, filter = MediaFilter.IMAGES)
+        assertEquals(all.items.filter { it.image }, photos.items)
+        assertTrue(photos.items.all { it.width > 0 && it.height > 0 })
+        val picture = photos.items.first()
+        val cacheDir = Files.createTempDirectory("piko-lan-viewer").toFile()
+        try {
+            val cover = api.thumbnail(picture)
+            assertTrue(cover[0] == 0xff.toByte() && cover[1] == 0xd8.toByte())
+            for (photo in photos.items) {
+                api.withOriginal(photo, cacheDir) { f ->
+                    assertEquals(photo.size, f.length())
+                    assertFalse(f.name.contains(photo.id))
+                    assertTrue(f.isFile)
+                }
+                assertTrue(File(cacheDir, "lan-viewer").listFiles()!!.isEmpty())
+            }
+            val stale = runCatching {
+                api.withOriginal(picture.copy(version = "previous"), cacheDir) { error("wrong version") }
+            }.exceptionOrNull()
+            assertEquals(Problem.MISSING, (stale as ServerException).problem)
+            assertTrue(File(cacheDir, "lan-viewer").listFiles()!!.isEmpty())
+            val misuse = runCatching { api.range(picture, 0L, 1) }.exceptionOrNull()
+            assertTrue(misuse is IllegalArgumentException)
+        } finally {
+            cacheDir.deleteRecursively()
         }
     }
 }

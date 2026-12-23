@@ -75,6 +75,7 @@ internal fun Problem.message() = when (this) {
     Problem.OFFLINE -> tr("连接中断，请检查电脑服务和局域网", "Check the server and Wi-Fi connection", "サーバーと Wi-Fi 接続を確認してください", "서버와 Wi-Fi 연결을 확인하세요", "連線中斷，請檢查電腦服務和區域網路")
     Problem.STORAGE -> tr("本机保存失败，请检查设备存储", "Could not save on this device", "この端末に保存できません", "이 기기에 저장할 수 없습니다", "本機儲存失敗，請檢查裝置儲存空間")
     Problem.UNSUPPORTED -> tr("服务器版本或媒体格式不受支持", "Unsupported server version or media format", "サーバーまたはメディアの形式が未対応です", "지원되지 않는 서버 버전 또는 미디어 형식입니다", "不支援此伺服器版本或媒體格式")
+    Problem.IMAGE -> tr("图片读取失败，请刷新目录后重试", "Couldn’t open this image. Refresh the folder and try again.", "画像を開けません。フォルダを更新してください", "이미지를 열지 못했습니다. 폴더를 새로고침하세요", "圖片讀取失敗，請重新整理目錄後再試")
     Problem.CAMERA -> tr("相机不可用，请允许相机权限、选择图片或手动连接", "Allow camera access, choose an image or connect manually", "カメラを許可するか、画像または手動で接続してください", "카메라를 허용하거나 이미지 또는 수동으로 연결하세요", "相機不可用，請允許相機權限、選擇圖片或手動連線")
     Problem.PERMISSION -> tr("请在应用权限中允许访问本地网络", "Allow local network access in app permissions", "権限設定でローカルネットワークを許可してください", "앱 권한에서 로컬 네트워크 접근을 허용하세요", "請在應用程式權限中允許存取區域網路")
 }

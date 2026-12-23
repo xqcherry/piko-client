@@ -92,7 +92,7 @@ internal class ServerReel(
                 val clips = withContext(Dispatchers.Default) {
                     if (result != null) {
                         result.items.forEach { file ->
-                            if (file.kind == "video" && file.size > 0 && file.id !in files) {
+                            if (file.video && file.size > 0 && file.id !in files) {
                                 files[file.id] = file
                                 queue.add(file.id, file.name, file.parentId, file.durationMs)
                             }

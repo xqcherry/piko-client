@@ -4,7 +4,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.io.IOException
 
-internal enum class Problem { ADDRESS, INVITATION, FINGERPRINT, INVALID_CODE, EXPIRED, REVOKED, MISSING, OFFLINE, STORAGE, UNSUPPORTED, CAMERA, PERMISSION }
+internal enum class Problem { ADDRESS, INVITATION, FINGERPRINT, INVALID_CODE, EXPIRED, REVOKED, MISSING, OFFLINE, STORAGE, UNSUPPORTED, IMAGE, CAMERA, PERMISSION }
 
 internal class ServerException(val problem: Problem) : IOException(problem.name)
 
@@ -82,6 +82,7 @@ internal class ServerInfo(
     val serverId: String,
     val name: String,
     val apiVersion: Int,
+    val supportsImages: Boolean = false,
     val deviceId: String = "",
     val token: String = "",
 ) {
@@ -93,10 +94,24 @@ internal class ServerInfo(
 }
 
 @Serializable
-internal data class Library(val id: String, val name: String, val status: String, val videos: Int)
+internal data class Library(
+    val id: String,
+    val name: String,
+    val status: String,
+    val videos: Int,
+    val images: Int = 0,
+    val includeImages: Boolean = false,
+)
 
 @Serializable
 internal class LibraryPage(val items: List<Library>)
+
+internal enum class MediaFilter(val wire: String) {
+    ALL("all"), VIDEOS("video"), IMAGES("image");
+
+    fun accepts(file: Media): Boolean =
+        file.folder || (file.video && this != IMAGES) || (file.image && this != VIDEOS)
+}
 
 @Serializable
 internal data class Media(
@@ -112,8 +127,10 @@ internal data class Media(
     val parentName: String = "",
 ) {
     val folder: Boolean get() = kind == "folder"
+    val video: Boolean get() = kind == "video"
+    val image: Boolean get() = kind == "image"
     val cacheKey: String get() = "$id:$version"
-    val aspect: Float get() = if (width > 0 && height > 0) (width.toFloat() / height).coerceIn(0.48f, 2.4f) else 16f / 9
+    val aspect: Float get() = if (width > 0 && height > 0) (width.toFloat() / height).coerceIn(0.20f, 5f) else 16f / 9
 }
 
 @Serializable

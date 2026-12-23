@@ -23,6 +23,7 @@ Piko 是 PikPak 的第三方跨平台客户端。Android、Windows、macOS 与 L
 | `shots/AGENTS.md` | 无头截图与自适应交互回归工具 `:shots` |
 
 - 本地目录的两种视图由 `ServerBrowser` 管理，瀑布流及信息流限定当前目录树；显式多选时只消费冻结的文件集合。独立的 `ServerClipQueue` 复用 `selectFeedCandidates` 与 `chooseClipStart`，不持有云端会话。`ServerFeed` 接入 `ui-player` 的 `ClipFeedOverlay` 和 `ClipTouchLayer`，切入全片复用同一播放器，只有全片写入续看进度。信息流的星标按服务器保存在本机，片段起点、顺延窗口和回滑位置随 `ServerReel` 生命周期释放；定位文件时暂存信息流，返回恢复原页。
+- 服务端 `/info` 宣告 `supportsImages` 后，目录可显式请求混合列表，瀑布流用 `/media`，信息流维持 `/videos`。旧服务器仅显示视频。图片共享由电脑端逐目录开启。`ServerAlbum` 使用独立的图片游标；`ServerPhotoViewer` 延用 ZoomImage 的手势和分块读取，只暂存当前原图到应用私有 `cache/lan-viewer`，翻页或退出即删除。独立 Coil 加载器不启用磁盘或内存缓存，也不接触网盘账号、下载记录和网盘图片缓存。
 
 ## 界面设计规范、DRY 与文档演进原则
 

@@ -22,12 +22,15 @@ import androidx.compose.foundation.lazy.staggeredgrid.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Circle
+import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Reorder
 import androidx.compose.material.icons.outlined.SwipeVertical
 import androidx.compose.material.icons.automirrored.outlined.ViewQuilt
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -49,7 +52,13 @@ internal fun selectedText(count: Int) = tr("已选 $count 个", "$count selected
 internal fun clipsText() = tr("信息流", "Feed", "フィード", "피드", "資訊流")
 
 @Composable
-internal fun FolderToolbar(folder: ServerFolder, onSwitch: () -> Unit, onFeed: () -> Unit) {
+internal fun FolderToolbar(
+    folder: ServerFolder,
+    showFilters: Boolean,
+    hasVideos: Boolean,
+    onSwitch: () -> Unit,
+    onFeed: () -> Unit,
+) {
     Row(
         modifier = Modifier.widthIn(max = 600.dp).fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -69,7 +78,7 @@ internal fun FolderToolbar(folder: ServerFolder, onSwitch: () -> Unit, onFeed: (
         val count = folder.selection.size
         Button(
             onClick = onFeed,
-            enabled = if (folder.selecting) count > 0 else folder.files.isNotEmpty(),
+            enabled = if (folder.selecting) count > 0 else hasVideos && folder.filter != MediaFilter.IMAGES && folder.files.isNotEmpty(),
             modifier = button,
             contentPadding = PaddingValues(10.dp),
         ) {
@@ -80,6 +89,27 @@ internal fun FolderToolbar(folder: ServerFolder, onSwitch: () -> Unit, onFeed: (
                 else if (count == 0) selectVideosText()
                 else tr("只刷所选视频", "Clips from selection", "選択した動画のみ再生", "선택한 동영상만 재생", "只播放所選影片"),
             )
+        }
+    }
+    if (showFilters && !folder.selecting) {
+        Row(
+            modifier = Modifier.widthIn(max = 600.dp).fillMaxWidth().padding(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            MediaFilter.entries.forEach { filter ->
+                val label = when (filter) {
+                    MediaFilter.ALL -> tr("全部", "All", "すべて", "전체", "全部")
+                    MediaFilter.IMAGES -> tr("图片", "Images", "画像", "이미지", "圖片")
+                    MediaFilter.VIDEOS -> tr("视频", "Videos", "動画", "동영상", "影片")
+                }
+                val selected = folder.filter == filter
+                FilterChip(
+                    selected = selected,
+                    onClick = { folder.filterBy(filter) },
+                    label = { Text(label) },
+                    leadingIcon = if (selected) ({ Icon(Icons.Outlined.Check, null, Modifier.size(18.dp)) }) else null,
+                )
+            }
         }
     }
 }
@@ -99,11 +129,12 @@ internal fun ServerWaterfall(media: ServerMedia, folder: ServerFolder, onClick: 
             Box(
                 Modifier.fillMaxWidth().aspectRatio(file.aspect)
                     .clip(MaterialTheme.shapes.large)
-                    .semantics { if (folder.selecting) selected = chosen }
+                    .semantics { if (folder.selecting && file.video) selected = chosen }
                     .combinedClickable(
+                        enabled = !folder.selecting || file.video,
                         onClick = { onClick(file) },
-                        onLongClickLabel = selectVideosText(),
-                        onLongClick = { folder.select(file) },
+                        onLongClickLabel = if (file.video) selectVideosText() else null,
+                        onLongClick = if (file.video) ({ folder.select(file) }) else null,
                     ),
             ) {
                 ServerThumbnail(media, file, Modifier.fillMaxSize())
@@ -118,11 +149,13 @@ internal fun ServerWaterfall(media: ServerMedia, folder: ServerFolder, onClick: 
                         file.name.substringBeforeLast('.'), Modifier.weight(1f), color = Color.White,
                         style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
-                    if (file.durationMs > 0) {
+                    if (file.image) {
+                        Icon(Icons.Outlined.Image, tr("图片", "Image", "画像", "이미지", "圖片"), Modifier.size(16.dp), tint = Color.White)
+                    } else if (file.durationMs > 0) {
                         Text(formatDurationMillis(file.durationMs), color = Color.White, style = MaterialTheme.typography.labelSmall)
                     }
                 }
-                if (folder.selecting) SelectionMark(chosen)
+                if (folder.selecting && file.video) SelectionMark(chosen)
             }
         }
         if (folder.cursor != "") item(span = StaggeredGridItemSpan.FullLine) { PageFooter(folder, media.api) }

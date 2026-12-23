@@ -34,7 +34,10 @@ internal class ServerMedia(val api: ServerApi) : AutoCloseable {
     private val blocks = LruCache<String, ByteArray>(24)
     private val locks = Array(12) { Mutex() }
 
+    fun clearCovers() = covers.evictAll()
+
     suspend fun cover(item: Media): ImageBitmap? {
+        if (api.revoked.value) throw ServerException(Problem.REVOKED)
         covers.get(item.cacheKey)?.let { return it }
         return thumbnails.withPermit {
             covers.get(item.cacheKey)?.let { return@withPermit it }

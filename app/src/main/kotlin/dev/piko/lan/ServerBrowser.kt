@@ -22,6 +22,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Checklist
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.VideoFile
 import androidx.compose.material.icons.outlined.VideoLibrary
@@ -72,7 +73,10 @@ internal class ServerFolder(
     val recursive: Boolean = false,
     val fromFeed: ServerReel? = null,
     targetId: String? = null,
+    initialFilter: MediaFilter = MediaFilter.ALL,
 ) {
+    var filter by mutableStateOf(initialFilter)
+        private set
     var highlight by mutableStateOf(targetId)
     var locating by mutableStateOf(targetId != null)
     val files = mutableStateListOf<Media>()
@@ -89,7 +93,7 @@ internal class ServerFolder(
     }
 
     fun select(file: Media) {
-        if (file.folder) return
+        if (!file.video) return
         selecting = true
         if (selection.remove(file.id) == null) selection[file.id] = file
     }
@@ -100,8 +104,16 @@ internal class ServerFolder(
     var epoch by mutableIntStateOf(0)
         private set
 
+    fun filterBy(value: MediaFilter) {
+        if (filter == value) return
+        filter = value
+        refresh()
+    }
+
     fun refresh() {
         epoch++
+        list.requestScrollToItem(0)
+        grid.requestScrollToItem(0)
         highlight = null
         locating = false
         if (selecting) toggleSelection()
@@ -113,14 +125,17 @@ internal class ServerFolder(
 
     suspend fun load(api: ServerApi) {
         val before = cursor
+        val generation = epoch
         if (before == "" || problem != null) return
         try {
-            val result = api.page(id, recursive, before.orEmpty())
+            val result = api.page(id, recursive, before.orEmpty(), filter)
+            if (generation != epoch || before != cursor) return
             if (before == result.nextCursor) throw ServerException(Problem.UNSUPPORTED)
             files.addAll(result.items.filter { ids.add(it.id) })
             cursor = result.nextCursor
         } catch (e: Exception) {
-            problem = e.problem()
+            val issue = e.problem()
+            if (generation == epoch) problem = issue
         }
     }
 }
@@ -141,10 +156,38 @@ internal fun ServerBrowser(server: SavedServer, storage: ServerStorage, onExit: 
     var reload by remember { mutableIntStateOf(0) }
     var playing by remember { mutableStateOf<Media?>(null) }
     var feed by remember { mutableStateOf<ServerReel?>(null) }
+    var album by remember { mutableStateOf<ServerAlbum?>(null) }
+    val root = path.firstOrNull()?.id
+    val library = libraries?.firstOrNull { it.id == root }
+
+    suspend fun updateLibraries() {
+        val updated = api.libraries()
+        val activeId = path.firstOrNull()?.id
+        val previous = libraries?.firstOrNull { it.id == activeId }
+        val current = updated.firstOrNull { it.id == activeId }
+        if (previous != null && current == null) {
+            album = null
+            feed = null
+            playing = null
+            path.clear()
+            media.clearCovers()
+        } else if (current != null && previous != null && previous.includeImages != current.includeImages) {
+            // A shared folder may have been changed from the computer with the viewer open.
+            album = null
+            media.clearCovers()
+            path.forEach {
+                if (it.filter != MediaFilter.ALL) it.filterBy(MediaFilter.ALL) else it.refresh()
+            }
+        } else if (current?.includeImages == true && previous?.status != "ready" && current.status == "ready") {
+            path.filterNot { it.selecting }.forEach { it.refresh() }
+        }
+        libraries = updated
+    }
 
     fun back() {
         when {
             revoked -> onExit()
+            album != null -> album = null
             playing != null -> playing = null
             feed != null -> feed = null
             folder?.selecting == true -> folder.toggleSelection()
@@ -155,10 +198,10 @@ internal fun ServerBrowser(server: SavedServer, storage: ServerStorage, onExit: 
     BackHandler { back() }
     LaunchedEffect(api, reload) {
         failure = null
-        libraries = null
+        if (path.isEmpty()) libraries = null
         try {
             api.check(server.serverId)
-            libraries = api.libraries()
+            updateLibraries()
         } catch (e: Exception) {
             failure = e.problem()
         }
@@ -171,6 +214,7 @@ internal fun ServerBrowser(server: SavedServer, storage: ServerStorage, onExit: 
                 delay(10_000)
                 try {
                     api.check(server.serverId)
+                    if (api.supportsImages && libraries != null) updateLibraries()
                 } catch (_: IOException) {
                     // A foreground request reports connection failures. A 401 updates api.revoked.
                 }
@@ -186,6 +230,10 @@ internal fun ServerBrowser(server: SavedServer, storage: ServerStorage, onExit: 
                 onActionClick = onPairAgain,
             )
         }
+        return
+    }
+    album?.let {
+        ServerPhotoViewer(media, it, onBack = ::back)
         return
     }
     feed?.let { reel ->
@@ -209,7 +257,7 @@ internal fun ServerBrowser(server: SavedServer, storage: ServerStorage, onExit: 
                 title = if (folder?.selecting == true) selectedText(folder.selection.size) else folder?.title ?: server.name,
                 onBackClick = ::back,
                 actions = buildList {
-                    if (folder != null && folder.files.any { !it.folder }) {
+                    if (folder != null && folder.files.any { it.video }) {
                         add(iconBarItem(
                             icon = if (folder.selecting) Icons.Outlined.Close else Icons.Outlined.Checklist,
                             label = if (folder.selecting) cancelText() else selectVideosText(),
@@ -217,7 +265,8 @@ internal fun ServerBrowser(server: SavedServer, storage: ServerStorage, onExit: 
                         ))
                     }
                     if (folder?.selecting != true) add(iconBarItem(Icons.Outlined.Refresh, refreshText(), {
-                        if (folder == null) reload++ else folder.refresh()
+                        reload++
+                        folder?.refresh()
                     }, priority = 2))
                 },
             )
@@ -228,9 +277,15 @@ internal fun ServerBrowser(server: SavedServer, storage: ServerStorage, onExit: 
                 folder != null -> Column(Modifier.widthIn(max = 1240.dp).fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
                     FolderToolbar(
                         folder = folder,
+                        showFilters = library?.includeImages == true,
+                        hasVideos = library?.videos != 0 || folder.files.any { it.video },
                         onSwitch = {
-                            if (folder.recursive) back()
-                            else path.add(ServerFolder(folder.id, folder.title, recursive = true))
+                            if (folder.recursive) {
+                                back()
+                                path.lastOrNull()?.filterBy(folder.filter)
+                            } else {
+                                path.add(ServerFolder(folder.id, folder.title, recursive = true, initialFilter = folder.filter))
+                            }
                         },
                         onFeed = {
                             feed = ServerReel(api, folder.id, folder.title, if (folder.selecting) folder.selection.values.toList() else null)
@@ -239,8 +294,9 @@ internal fun ServerBrowser(server: SavedServer, storage: ServerStorage, onExit: 
                     FolderContents(media, folder) { file ->
                         when {
                             folder.selecting -> folder.select(file)
-                            file.folder -> path.add(ServerFolder(file.id, file.name))
-                            else -> playing = file
+                            file.folder -> path.add(ServerFolder(file.id, file.name, initialFilter = folder.filter))
+                            file.image -> album = ServerAlbum(folder, file)
+                            file.video -> playing = file
                         }
                     }
                 }
@@ -268,7 +324,7 @@ internal fun ServerBrowser(server: SavedServer, storage: ServerStorage, onExit: 
                                 Icon(Icons.Outlined.VideoLibrary, null, Modifier.size(34.dp), tint = MaterialTheme.colorScheme.primary)
                                 Column(Modifier.padding(start = 16.dp)) {
                                     Text(library.name, style = MaterialTheme.typography.titleMedium)
-                                    Text(library.details(), style = MaterialTheme.typography.bodyMedium,
+                                    Text(library.details(api.supportsImages), style = MaterialTheme.typography.bodyMedium,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             }
@@ -280,10 +336,17 @@ internal fun ServerBrowser(server: SavedServer, storage: ServerStorage, onExit: 
     }
 }
 
-private fun Library.details() = when (status) {
+private fun Library.details(supportsImages: Boolean) = when (status) {
     "offline" -> tr("磁盘离线", "Drive offline", "ドライブはオフラインです", "드라이브 오프라인", "磁碟離線")
     "scanning" -> tr("正在扫描", "Scanning", "スキャン中", "스캔 중", "正在掃描")
-    else -> tr("$videos 个视频", "$videos videos", "$videos 本の動画", "동영상 ${videos}개", "$videos 部影片")
+    else -> {
+        val movies = tr("$videos 个视频", "$videos videos", "$videos 本の動画", "동영상 ${videos}개", "$videos 部影片")
+        when {
+            includeImages -> tr("$videos 个视频，$images 张图片", "$videos videos, $images images", "動画 ${videos}本、画像 ${images}枚", "동영상 ${videos}개, 이미지 ${images}개", "$videos 部影片，$images 張圖片")
+            supportsImages -> movies + "    " + tr("图片共享未开启", "Image sharing off", "画像共有オフ", "이미지 공유 꺼짐", "圖片共享未開啟")
+            else -> movies
+        }
+    }
 }
 
 @Composable
@@ -323,7 +386,11 @@ internal fun FolderContents(media: ServerMedia, folder: ServerFolder, onClick: (
     }
     if (folder.files.isEmpty() && folder.cursor == "") {
         PikoEmptyState(
-            tr("这里还没有视频", "No videos here", "動画がありません", "동영상이 없습니다", "這裡還沒有影片"),
+            when (folder.filter) {
+                MediaFilter.IMAGES -> tr("这里还没有图片", "No images here", "画像がありません", "이미지가 없습니다", "這裡還沒有圖片")
+                MediaFilter.VIDEOS -> tr("这里还没有视频", "No videos here", "動画がありません", "동영상이 없습니다", "這裡還沒有影片")
+                MediaFilter.ALL -> tr("这里还没有媒体文件", "No media here", "メディアがありません", "미디어가 없습니다", "這裡還沒有媒體檔案")
+            },
             modifier = Modifier.fillMaxSize(),
         )
         return
@@ -342,23 +409,27 @@ internal fun FolderContents(media: ServerMedia, folder: ServerFolder, onClick: (
                 Modifier.fillMaxWidth()
                     .background(if (folder.highlight == file.id) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
                     .combinedClickable(
-                        enabled = !folder.selecting || !file.folder,
+                        enabled = !folder.selecting || file.video,
                         onClick = { onClick(file) },
-                        onLongClick = if (file.folder) null else ({ folder.select(file) }),
-                        onLongClickLabel = if (file.folder) null else selectVideosText(),
+                        onLongClick = if (file.video) ({ folder.select(file) }) else null,
+                        onLongClickLabel = if (file.video) selectVideosText() else null,
                     ).padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(Modifier.size(width = 104.dp, height = 64.dp).clip(MaterialTheme.shapes.medium)) {
                     ServerThumbnail(media, file, Modifier.fillMaxSize())
-                    if (folder.selecting && !file.folder) SelectionMark(file.id in folder.selection)
+                    if (folder.selecting && file.video) SelectionMark(file.id in folder.selection)
                 }
                 Column(Modifier.padding(start = 14.dp)) {
                     Text(file.name, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     if (!file.folder) {
-                        val duration = if (file.durationMs > 0) formatDurationMillis(file.durationMs) else "—"
+                        val type = when {
+                            file.image -> file.name.substringAfterLast('.').uppercase()
+                            file.durationMs > 0 -> formatDurationMillis(file.durationMs)
+                            else -> "—"
+                        }
                         val resolution = if (file.width > 0 && file.height > 0) "    ${file.width} × ${file.height}" else ""
-                        Text(duration + resolution, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(type + resolution, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }
@@ -397,7 +468,11 @@ internal fun ServerThumbnail(media: ServerMedia, item: Media, modifier: Modifier
         val bitmap = image
         if (bitmap != null) Image(bitmap, null, Modifier.fillMaxSize(), contentScale = scale)
         else Icon(
-            if (item.folder) Icons.Outlined.Folder else Icons.Outlined.VideoFile,
+            when {
+                item.folder -> Icons.Outlined.Folder
+                item.image -> Icons.Outlined.Image
+                else -> Icons.Outlined.VideoFile
+            },
             null, Modifier.size(30.dp), tint = MaterialTheme.colorScheme.primary,
         )
     }
