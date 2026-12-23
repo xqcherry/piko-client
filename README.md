@@ -1,27 +1,25 @@
-# Piko LAN 客户端（二次开发）
+# Piko LAN 客户端
 
-> 本项目基于 [NihilDigit/piko](https://github.com/NihilDigit/piko) 二次开发，不是上游官方项目，也与上游没有隶属或授权关系。
-> 感谢原作者 NihilDigit 及所有贡献者的开源工作。原项目的代码、设计与既有功能均归原项目及其贡献者所有；本项目遵循原项目的 **AGPL-3.0-or-later** 许可证。
+> 本项目基于 [NihilDigit/piko](https://github.com/NihilDigit/piko) 二次开发，非官方版本。感谢原作者 NihilDigit 和所有 Piko 贡献者。
 
-本仓库是二开后的客户端，配套服务端见 [xqcherry/piko-server](https://github.com/xqcherry/piko-server)。
+[![Android 8.0+](https://img.shields.io/badge/Android-8.0%2B-23865B?logo=android&logoColor=white)](app/build.gradle.kts)
+[![配套服务端](https://img.shields.io/badge/Piko_LAN-Server-2563EB?logo=github)](https://github.com/xqcherry/piko-server)
+[![AGPL-3.0-or-later](https://img.shields.io/badge/license-AGPL--3.0--or--later-5755A5)](LICENSE)
+
+**在 Android 手机上刷电脑里的视频、看原图，无需登录网盘。**
+
+在电脑上运行 [Piko LAN 服务端](https://github.com/xqcherry/piko-server) 并添加共享目录。手机连入同一局域网，打开「本地服务器」→「添加服务器」，扫码配对即可。
+
+| 本地瀑布流 | 视频信息流 | 原图浏览 |
+| :---: | :---: | :---: |
+| ![按类型筛选共享目录中的图片和视频](docs/screenshots/lan/gallery.png) | ![上下滑动切换视频，点按播放全片](docs/screenshots/lan/feed.png) | ![左右翻页查看共享原图](docs/screenshots/lan/viewer.png) |
 
 ## 二开新增
 
-- 独立的本地服务器入口：无需登录网盘即可连接自己的服务端，支持扫码、手动配对、编辑移除、撤销、断线重试和证书指纹固定。
-- 局域网浏览与播放：目录、瀑布流、原画播放、拖动续播；本地服务器与 PikPak 入口、队列、历史和缓存相互隔离。
-- 本地信息流：复用原版信息流交互，随机 30 秒片段、上下滑、自动顺延、自动连刷、暂停、倍速、沉浸、全片切换与目录定位。
-- 图片浏览：目录与瀑布流支持视频/图片混排和筛选；相册支持左右翻页、双指/双击缩放、GIF 动图；原图只使用临时缓存并在退出时清理。
-- 连续播放优化：限制预读、取消过期请求、按服务器隔离缓存并支持失败重试。
-- 独立包名 `dev.piko.lan`（调试包 `dev.piko.lan.debug`），可与原版共存。
+- **本地视频**：上下滑切换随机片段，停留 30 秒后默认接着播。可随时切到全片，再回到原来的片段。
+- **本地图片**：图片和视频可一起浏览，也可按类型筛选，原图支持左右翻页、双击和双指缩放。
+- **独立使用**：可与原版共存。本地和 PikPak 分开浏览，不混用播放队列、历史和缓存。
 
-## 构建
+构建调试版：`./gradlew :app:assembleDebug`，APK 位于 `app/build/outputs/apk/debug/`。
 
-```bash
-./gradlew :app:assembleDebug
-```
-
-调试 APK 输出于 `app/build/outputs/apk/debug/app-debug.apk`。
-
-## 许可证
-
-[AGPL-3.0-or-later](LICENSE)
+源码沿用 [AGPL-3.0-or-later](LICENSE)。原作版权归原作者及贡献者所有，局域网功能由 xqcherry 于 2026-12-23 添加。Android 包内的 mpv 和 FFmpeg 按 GPLv3 构建。
