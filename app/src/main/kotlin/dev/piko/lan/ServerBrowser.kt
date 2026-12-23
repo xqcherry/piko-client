@@ -44,6 +44,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
@@ -349,7 +350,8 @@ internal fun ServerThumbnail(media: ServerMedia, item: Media, modifier: Modifier
             }
         }
     }
-    Box(modifier.background(MaterialTheme.colorScheme.surfaceContainerHigh), contentAlignment = Alignment.Center) {
+    val background = if (scale == ContentScale.Fit) Color.Black else MaterialTheme.colorScheme.surfaceContainerHigh
+    Box(modifier.background(background), contentAlignment = Alignment.Center) {
         val bitmap = image
         if (bitmap != null) Image(bitmap, null, Modifier.fillMaxSize(), contentScale = scale)
         else Icon(

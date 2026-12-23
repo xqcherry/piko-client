@@ -38,6 +38,9 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import dev.piko.shared.i18n.tr
 import dev.piko.shared.state.CLIP_LENGTH_MS
 import dev.piko.ui.components.FullScreenLoading
@@ -48,6 +51,8 @@ import dev.piko.ui.components.PikoTopBar
 import dev.piko.ui.components.TooltipIconButton
 import dev.piko.ui.format.formatDurationMillis
 import dev.piko.ui.screens.player.MpvVideoSurface
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
 
 @Composable
@@ -89,7 +94,7 @@ internal fun ServerFeed(
         return
     }
 
-    val player = rememberPlayback(media)
+    val player = rememberPlayback(media, feed = true)
     val backend = player.backend
     val clip = segment.clip
     var full by remember { mutableStateOf(false) }
@@ -100,6 +105,25 @@ internal fun ServerFeed(
     )
     player.Load(segment.file, clip.startMs, clip.occurrence)
     LaunchedEffect(player, muted) { backend.setVolume(if (muted) 0f else 1f) }
+
+    // Never start another player. At most one speculative head and tail (1 MiB total)
+    // are fetched after a settled page has produced a frame. A gesture cancels its HTTP call.
+    val owner = LocalLifecycleOwner.current
+    val next = reel.segments.getOrNull(current + 1)?.file
+    LaunchedEffect(owner, player, clip.occurrence, next, full) {
+        if (next == null || full || next.id == segment.file.id) return@LaunchedEffect
+        owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            snapshotFlow {
+                !pager.isScrollInProgress && player.showing(clip.occurrence) &&
+                    player.ready && player.issue == null && backend.isPlaying
+            }.collectLatest { play ->
+                if (play) {
+                    delay(250)
+                    media.warm(next)
+                }
+            }
+        }
+    }
 
     fun leaveMovie() {
         full = false
@@ -164,6 +188,7 @@ internal fun ServerFeed(
                             onMute = { muted = !muted },
                             onFull = {
                                 full = true
+                                muted = false
                                 if (player.ended) player.seek(0)
                                 player.play()
                             },

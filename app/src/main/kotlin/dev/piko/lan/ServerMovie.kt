@@ -163,7 +163,8 @@ internal fun BoxScope.PlaybackStatus(player: ServerPlayback, showPaused: Boolean
     val issue = player.issue
     when {
         issue != null -> Column(
-            Modifier.align(Alignment.Center).padding(24.dp),
+            Modifier.align(Alignment.Center).padding(24.dp)
+                .background(Color.Black.copy(alpha = 0.74f), MaterialTheme.shapes.large).padding(20.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {

@@ -10,6 +10,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.job
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
@@ -27,6 +30,7 @@ internal class ServerMedia(val api: ServerApi) : AutoCloseable {
         override fun sizeOf(key: String, value: ImageBitmap) = value.width * value.height * 4
     }
     private val thumbnails = Semaphore(3)
+    private val transfers = Semaphore(3)
     private val blocks = LruCache<String, ByteArray>(24)
     private val locks = Array(12) { Mutex() }
 
@@ -51,8 +55,10 @@ internal class ServerMedia(val api: ServerApi) : AutoCloseable {
         val key = "${item.cacheKey}:$start"
         blocks.get(key)?.let { return it }
         return locks[(key.hashCode() and Int.MAX_VALUE) % locks.size].withLock {
-            blocks.get(key) ?: api.range(item, start, minOf(BLOCK_BYTES.toLong(), item.size - start).toInt())
-                .also { blocks.put(key, it) }
+            blocks.get(key) ?: transfers.withPermit {
+                val length = minOf(BLOCK_BYTES.toLong(), item.size - start).toInt()
+                api.range(item, start, length).also { blocks.put(key, it) }
+            }
         }
     }
 
@@ -80,8 +86,7 @@ internal class ServerByteSource(
     private val media: ServerMedia,
     private val item: Media,
 ) : ProxyByteSource {
-    @Volatile var failure: Problem? = null
-        private set
+    val failure = MutableStateFlow<Problem?>(null)
     override val size = item.size
     private val closed = AtomicBoolean()
     private val readers = ConcurrentHashMap.newKeySet<Reader>()
@@ -121,7 +126,8 @@ internal class ServerByteSource(
                 val bytes = try {
                     media.block(item, start)
                 } catch (e: IOException) {
-                    if (!stopped.get()) failure = e.problem()
+                    currentCoroutineContext().ensureActive()
+                    if (!stopped.get() && !closed.get()) failure.value = e.problem()
                     throw e
                 }
                 val from = (position - start).toInt()

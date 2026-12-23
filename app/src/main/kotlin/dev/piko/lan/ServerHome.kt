@@ -52,13 +52,11 @@ import dev.piko.ui.platform.localServerLabel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import java.io.IOException
-import javax.net.ssl.SSLException
 
 internal fun Exception.problem(): Problem = when (this) {
     is CancellationException -> throw this
     is ServerException -> problem
-    is SSLException -> Problem.FINGERPRINT
-    is IOException -> Problem.OFFLINE
+    is IOException -> connectionProblem()
     else -> {
         // Record the failure type only: exceptions may contain addresses or pairing credentials.
         PikoLog.w("LocalServer", "Device operation failed: ${javaClass.simpleName}")

@@ -1,6 +1,5 @@
 package dev.piko.lan
 
-import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
@@ -21,21 +20,26 @@ import dev.piko.shared.media.player.PlaybackBackendEvent
 import dev.piko.shared.media.player.PlaybackTarget
 import dev.piko.shared.media.proxy.PikoMediaProxy
 import dev.piko.shared.media.proxy.ProxyStream
+import dev.piko.ui.LocalPikoServices
+import dev.piko.ui.platform.LocalPikoPlatform
 import dev.piko.ui.screens.player.MpvPlaybackBackend
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /** One decoder and one loopback proxy per player, including an entire vertical feed. */
-internal class ServerPlayback(context: Context, private val media: ServerMedia) : AutoCloseable {
-    // Avoid stale intermediate framebuffers when TextureView changes source aspect ratios.
-    val backend = MpvPlaybackBackend(context.applicationContext, gpuCompatMode = true)
+internal class ServerPlayback(
+    private val media: ServerMedia,
+    val backend: MpvPlaybackBackend,
+) : AutoCloseable {
     private val proxy = PikoMediaProxy()
     private val serial = Mutex()
     private var stream: ProxyStream? = null
@@ -112,16 +116,22 @@ internal class ServerPlayback(context: Context, private val media: ServerMedia) 
                                 pause()
                             }
                             is PlaybackBackendEvent.Error -> {
-                                issue = source.failure ?: Problem.UNSUPPORTED
+                                issue = source.failure.value ?: Problem.UNSUPPORTED
                                 pause()
                             }
                         }
                     }
                 }
+                // A dropped loopback read can be mistaken for EOF by a native demuxer.
+                // Report the actual transport error; never advance past that page as if it ended.
+                launch {
+                    issue = source.failure.filterNotNull().first()
+                    pause()
+                }
                 launch {
                     delay(22_000)
                     if (!ready && issue == null) {
-                        issue = source.failure ?: Problem.OFFLINE
+                        issue = source.failure.value ?: Problem.OFFLINE
                         pause()
                     }
                 }
@@ -158,11 +168,27 @@ internal class ServerPlayback(context: Context, private val media: ServerMedia) 
 }
 
 @Composable
-internal fun rememberPlayback(media: ServerMedia): ServerPlayback {
+internal fun rememberPlayback(media: ServerMedia, feed: Boolean = false): ServerPlayback {
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
     val view = LocalView.current
-    val player = remember(media) { ServerPlayback(context, media) }
+    val preferences = LocalPikoServices.current.preferences
+    val platform = LocalPikoPlatform.current
+    val player = remember(media, feed) {
+        val settings = preferences.currentSnapshot
+        ServerPlayback(
+            media,
+            MpvPlaybackBackend(
+                context.applicationContext,
+                // Keep the 8 MiB preview budget and accurate seeking for the whole swipe session.
+                preview = feed,
+                hardwareDecoding = settings.hardwareDecoding,
+                // Avoid stale intermediate framebuffers when TextureView changes aspect ratio.
+                gpuCompatMode = feed || platform.videoRenderCompatMode?.enabled?.value == true,
+                initialSubtitleStyle = settings.subtitleStyle,
+            ),
+        )
+    }
     DisposableEffect(player) { onDispose { player.close() } }
     DisposableEffect(player, owner) {
         val observer = LifecycleEventObserver { _, event ->

@@ -9,8 +9,20 @@ import org.junit.Assume.assumeTrue
 import org.junit.Test
 import java.io.File
 import java.security.MessageDigest
+import java.security.cert.CertificateException
+import javax.net.ssl.SSLHandshakeException
+import javax.net.ssl.SSLPeerUnverifiedException
 
 class ServerProtocolTest {
+    @Test
+    fun interruptedTlsIsNotACertificateMismatch() {
+        assertEquals(Problem.OFFLINE, SSLHandshakeException("EOF").connectionProblem())
+        val incorrect = SSLHandshakeException("certificate")
+        incorrect.initCause(CertificateException("untrusted"))
+        assertEquals(Problem.FINGERPRINT, incorrect.connectionProblem())
+        assertEquals(Problem.FINGERPRINT, SSLPeerUnverifiedException("identity").connectionProblem())
+    }
+
     @Test
     fun acceptsOnlyExplicitPrivateAddresses() {
         val addresses = mapOf(

@@ -23,9 +23,17 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLException
+import javax.net.ssl.SSLPeerUnverifiedException
 import javax.net.ssl.SSLSocket
 import javax.net.ssl.X509TrustManager
 import kotlin.coroutines.resumeWithException
+
+// A reset during TLS negotiation is common when the computer goes offline.
+// Only an actual identity check failure should prompt the user to pair again.
+internal fun IOException.connectionProblem(): Problem =
+    if (generateSequence<Throwable>(this) { it.cause }.take(10).any {
+        it is CertificateException || it is SSLPeerUnverifiedException
+    }) Problem.FINGERPRINT else Problem.OFFLINE
 
 private class PinnedIdentity(private val expected: String?) : X509TrustManager {
     var observed: String? = null
@@ -57,7 +65,8 @@ internal suspend fun discoverFingerprint(address: ServerAddress): String = withC
         it.connect(InetSocketAddress(address.host, address.port), 5000)
         try {
             it.startHandshake()
-        } catch (_: SSLException) {
+        } catch (e: SSLException) {
+            if (trust.observed == null) throw ServerException(e.connectionProblem())
             // No credentials or HTTP bytes are transmitted during manual verification.
         }
     }
@@ -143,7 +152,7 @@ internal class ServerApi private constructor(
     }
 
     suspend fun thumbnail(item: Media): ByteArray =
-        fetch(request("thumbnail/${safeId(item.id)}"), 1024 * 1024)
+        fetch(request("thumbnail/${safeId(item.id)}").header("If-Match", "\"${item.version}\""), 1024 * 1024)
 
     suspend fun range(item: Media, start: Long, length: Int): ByteArray {
         require(start >= 0 && length in 1..BLOCK_BYTES && start <= item.size - length)
@@ -172,10 +181,12 @@ internal class ServerApi private constructor(
         suspendCancellableCoroutine { continuation ->
             if (closed.get()) throw IOException("Closed")
             val call = http.newCall(builder.build())
-            continuation.invokeOnCancellation { call.cancel() }
+            continuation.invokeOnCancellation {
+                http.dispatcher.executorService.execute { call.cancel() }
+            }
             call.enqueue(object : Callback {
                 override fun onFailure(call: Call, e: IOException) {
-                    continuation.resumeWithException(if (e is SSLException) ServerException(Problem.FINGERPRINT) else e)
+                    continuation.resumeWithException(ServerException(e.connectionProblem()))
                 }
 
                 override fun onResponse(call: Call, response: Response) {
