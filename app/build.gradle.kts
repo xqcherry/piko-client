@@ -55,7 +55,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "dev.piko"
+        applicationId = "dev.piko.lan"
         minSdk = 26
         targetSdk = 37
         versionCode = appVersionCode.get()
@@ -262,7 +262,6 @@ abstract class VerifyMergedManifestPermissionsTask : DefaultTask() {
             "android.permission.POST_NOTIFICATIONS",
             "android.permission.FOREGROUND_SERVICE",
             "android.permission.FOREGROUND_SERVICE_DATA_SYNC",
-            "android.permission.REQUEST_INSTALL_PACKAGES",
             "android.permission.USE_BIOMETRIC",
             dynamicReceiverPermission,
         )
@@ -359,7 +358,7 @@ val verifyDebugManifestPermissions = tasks.register<VerifyMergedManifestPermissi
     packagedManifestsDir.set(
         tasks.named<ProcessPackagedManifestTask>("processDebugManifestForPackage").flatMap { it.packageManifests },
     )
-    applicationId.set("dev.piko.debug")
+    applicationId.set("dev.piko.lan.debug")
     allowDebuggable.set(true)
 }
 
@@ -372,7 +371,7 @@ val verifyReleaseManifestPermissions = tasks.register<VerifyMergedManifestPermis
     packagedManifestsDir.set(
         tasks.named<ProcessPackagedManifestTask>("processReleaseManifestForPackage").flatMap { it.packageManifests },
     )
-    applicationId.set("dev.piko")
+    applicationId.set("dev.piko.lan")
     allowDebuggable.set(false)
 }
 

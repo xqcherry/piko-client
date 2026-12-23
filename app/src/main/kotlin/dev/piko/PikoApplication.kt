@@ -51,7 +51,6 @@ import dev.piko.shared.upload.PikoUploadCoordinator
 import dev.piko.ui.PikoServices
 import dev.piko.ui.theme.PikoMotionScale
 import dev.piko.upload.AndroidPikoUploadSources
-import dev.piko.update.AppUpdater
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -88,9 +87,6 @@ class PikoApplication : Application(), SingletonImageLoader.Factory {
     val downloadManager: DownloadService get() = services.downloadManager
     val uploadManager: PikoUploadCoordinator get() = services.uploadManager
     val instantSession: InstantSession get() = services.instantSession
-
-    /** 首次用到时才建：开屏检查要等界面第一次组合，不必在 onCreate 里就先建一个 HTTP 客户端。 */
-    val appUpdater by lazy { AppUpdater(this) }
 
     private val baseTransportBudgetBytes: Long by lazy {
         (Runtime.getRuntime().maxMemory() / 8L).coerceAtMost(48L * 1024 * 1024)
@@ -255,7 +251,7 @@ class PikoApplication : Application(), SingletonImageLoader.Factory {
         val motionScale = PikoMotionScale().apply { followSystemAnimatorScale(this@PikoApplication) }
         appScope.launch { sessionManager.reduceMotionFlow.collect { motionScale.appReduced = it } }
         appScope.launch { sessionManager.einkModeFlow.collect { motionScale.einkReduced = it } }
-        platform = AndroidPikoPlatform(this, { appUpdater }, motionScale)
+        platform = AndroidPikoPlatform(this, motionScale)
         val notifier = WorkResultNotifier(this, services, appScope).also { it.start() }
         appScope.launch {
             sessionManager.appLanguageFlow.collect { lang ->

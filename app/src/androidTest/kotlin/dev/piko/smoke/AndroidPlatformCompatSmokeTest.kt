@@ -43,7 +43,6 @@ class AndroidPlatformCompatSmokeTest {
     fun openContainingFolderOnDefaultDownloadRootDoesNotThrow() {
         val platform = AndroidPikoPlatform(
             context = context,
-            updater = { error("updater unused in compat smoke test") },
             motionScale = PikoMotionScale(),
         )
         val rootDir = File(context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: context.filesDir, "Piko")

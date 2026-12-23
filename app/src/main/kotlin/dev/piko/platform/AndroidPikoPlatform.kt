@@ -115,7 +115,6 @@ import kotlinx.coroutines.withContext
  */
 class AndroidPikoPlatform(
     private val context: Context,
-    updater: () -> AppUpdateService,
     override val motionScale: PikoMotionScale,
 ) : PikoPlatform {
     override val appVersion: String = BuildConfig.VERSION_NAME
@@ -127,8 +126,8 @@ class AndroidPikoPlatform(
     override val revealsLastTypedPassword: Boolean = true
 
     // 开屏检查时才建，不挡 Application.onCreate
-    private val lazyUpdater by lazy(updater)
-    override val updater: AppUpdateService get() = lazyUpdater
+    // This fork has a separate application ID and signing identity from the upstream APK.
+    override val updater: AppUpdateService? = null
 
     override val supportsDynamicColor: Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
 
