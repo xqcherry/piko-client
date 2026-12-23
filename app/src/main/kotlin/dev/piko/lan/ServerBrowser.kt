@@ -3,7 +3,7 @@ package dev.piko.lan
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,7 +17,10 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Checklist
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.VideoFile
@@ -33,6 +36,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -64,6 +68,23 @@ import java.io.IOException
 internal class ServerFolder(val id: String, val title: String, val recursive: Boolean = false) {
     val files = mutableStateListOf<Media>()
     val list = LazyListState()
+    val grid = LazyStaggeredGridState()
+    var selecting by mutableStateOf(false)
+        private set
+    val selection = mutableStateMapOf<String, Media>()
+    private val ids = hashSetOf<String>()
+
+    fun toggleSelection() {
+        selection.clear()
+        selecting = !selecting
+    }
+
+    fun select(file: Media) {
+        if (file.folder) return
+        selecting = true
+        if (selection.remove(file.id) == null) selection[file.id] = file
+    }
+
     var cursor by mutableStateOf<String?>(null)
         private set
     var problem by mutableStateOf<Problem?>(null)
@@ -72,7 +93,9 @@ internal class ServerFolder(val id: String, val title: String, val recursive: Bo
 
     fun refresh() {
         epoch++
+        if (selecting) toggleSelection()
         files.clear()
+        ids.clear()
         cursor = null
         problem = null
     }
@@ -83,7 +106,6 @@ internal class ServerFolder(val id: String, val title: String, val recursive: Bo
         try {
             val result = api.page(id, recursive, before.orEmpty())
             if (before == result.nextCursor) throw ServerException(Problem.UNSUPPORTED)
-            val ids = files.mapTo(hashSetOf()) { it.id }
             files.addAll(result.items.filter { ids.add(it.id) })
             cursor = result.nextCursor
         } catch (e: Exception) {
@@ -107,11 +129,14 @@ internal fun ServerBrowser(server: SavedServer, storage: ServerStorage, onExit: 
     var failure by remember { mutableStateOf<Problem?>(null) }
     var reload by remember { mutableIntStateOf(0) }
     var playing by remember { mutableStateOf<Media?>(null) }
+    var feed by remember { mutableStateOf<ServerFeedRequest?>(null) }
 
     fun back() {
         when {
             revoked -> onExit()
             playing != null -> playing = null
+            feed != null -> feed = null
+            folder?.selecting == true -> folder.toggleSelection()
             path.isNotEmpty() -> path.removeAt(path.lastIndex)
             else -> onExit()
         }
@@ -152,6 +177,10 @@ internal fun ServerBrowser(server: SavedServer, storage: ServerStorage, onExit: 
         }
         return
     }
+    feed?.let { request ->
+        ServerFeed(media, history, request, onBack = ::back)
+        return
+    }
     playing?.let { item ->
         ServerMovie(media, history, item, onBack = ::back)
         return
@@ -160,22 +189,44 @@ internal fun ServerBrowser(server: SavedServer, storage: ServerStorage, onExit: 
     PikoScaffold(
         topBar = {
             PikoTopBar(
-                title = folder?.title ?: server.name,
+                title = if (folder?.selecting == true) selectedText(folder.selection.size) else folder?.title ?: server.name,
                 onBackClick = ::back,
-                actions = listOf(
-                    iconBarItem(Icons.Outlined.Refresh, refreshText(), {
+                actions = buildList {
+                    if (folder != null && folder.files.any { !it.folder }) {
+                        add(iconBarItem(
+                            icon = if (folder.selecting) Icons.Outlined.Close else Icons.Outlined.Checklist,
+                            label = if (folder.selecting) cancelText() else selectVideosText(),
+                            onClick = folder::toggleSelection, priority = 3,
+                        ))
+                    }
+                    if (folder?.selecting != true) add(iconBarItem(Icons.Outlined.Refresh, refreshText(), {
                         if (folder == null) reload++ else folder.refresh()
-                    }, priority = 2),
-                ),
+                    }, priority = 2))
+                },
             )
         },
     ) { insets ->
         Box(Modifier.fillMaxSize().padding(insets), contentAlignment = Alignment.TopCenter) {
             when {
-                folder != null -> FolderContents(
-                    media = media, folder = folder,
-                    onClick = { if (it.folder) path.add(ServerFolder(it.id, it.name)) else playing = it },
-                )
+                folder != null -> Column(Modifier.widthIn(max = 1240.dp).fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+                    FolderToolbar(
+                        folder = folder,
+                        onSwitch = {
+                            if (folder.recursive) back()
+                            else path.add(ServerFolder(folder.id, folder.title, recursive = true))
+                        },
+                        onFeed = {
+                            feed = ServerFeedRequest(folder.id, folder.title, if (folder.selecting) folder.selection.values.toList() else null)
+                        },
+                    )
+                    FolderContents(media, folder) { file ->
+                        when {
+                            folder.selecting -> folder.select(file)
+                            file.folder -> path.add(ServerFolder(file.id, file.name))
+                            else -> playing = file
+                        }
+                    }
+                }
                 failure != null -> PikoErrorState(failure!!.message(), { reload++ }, Modifier.fillMaxSize())
                 libraries == null -> FullScreenLoading()
                 libraries!!.isEmpty() -> PikoEmptyState(
@@ -236,6 +287,10 @@ internal fun FolderContents(media: ServerMedia, folder: ServerFolder, onClick: (
         )
         return
     }
+    if (folder.recursive) {
+        ServerWaterfall(media, folder, onClick)
+        return
+    }
     LazyColumn(
         modifier = Modifier.widthIn(max = 840.dp).fillMaxSize(),
         state = folder.list,
@@ -243,10 +298,18 @@ internal fun FolderContents(media: ServerMedia, folder: ServerFolder, onClick: (
     ) {
         items(folder.files, key = { it.id }, contentType = { it.kind }) { file ->
             Row(
-                Modifier.fillMaxWidth().clickable { onClick(file) }.padding(horizontal = 16.dp, vertical = 8.dp),
+                Modifier.fillMaxWidth().combinedClickable(
+                    enabled = !folder.selecting || !file.folder,
+                    onClick = { onClick(file) },
+                    onLongClick = if (file.folder) null else ({ folder.select(file) }),
+                    onLongClickLabel = if (file.folder) null else selectVideosText(),
+                ).padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                ServerThumbnail(media, file, Modifier.size(width = 104.dp, height = 64.dp).clip(MaterialTheme.shapes.medium))
+                Box(Modifier.size(width = 104.dp, height = 64.dp).clip(MaterialTheme.shapes.medium)) {
+                    ServerThumbnail(media, file, Modifier.fillMaxSize())
+                    if (folder.selecting && !file.folder) SelectionMark(file.id in folder.selection)
+                }
                 Column(Modifier.padding(start = 14.dp)) {
                     Text(file.name, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     if (!file.folder) {

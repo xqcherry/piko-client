@@ -34,14 +34,16 @@ import kotlinx.coroutines.withContext
 
 /** One decoder and one loopback proxy per player, including an entire vertical feed. */
 internal class ServerPlayback(context: Context, private val media: ServerMedia) : AutoCloseable {
-    val backend = MpvPlaybackBackend(context.applicationContext)
+    // Avoid stale intermediate framebuffers when TextureView changes source aspect ratios.
+    val backend = MpvPlaybackBackend(context.applicationContext, gpuCompatMode = true)
     private val proxy = PikoMediaProxy()
     private val serial = Mutex()
     private var stream: ProxyStream? = null
     private var closed = false
     private var foreground = false
     private var wantsPlay = true
-    private var active: Any? = null
+    private var active by mutableStateOf<Any?>(null)
+    fun showing(identity: Any): Boolean = active == identity
     var ready by mutableStateOf(false)
         private set
     var ended by mutableStateOf(false)
