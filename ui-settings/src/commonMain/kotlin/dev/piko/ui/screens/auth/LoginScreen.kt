@@ -55,6 +55,7 @@ import androidx.compose.material.icons.outlined.ArrowDropDown
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Lock
@@ -136,6 +137,8 @@ import dev.piko.ui.components.PikoBrandIcons
 import dev.piko.ui.components.PikoDialog
 import dev.piko.ui.components.PikoDropdownMenu
 import dev.piko.ui.components.TooltipIconButton
+import dev.piko.ui.platform.LocalOpenServer
+import dev.piko.ui.platform.localServerLabel
 import dev.piko.ui.components.connectedToggleShapes
 import dev.piko.ui.components.menuItemShape
 import dev.piko.ui.i18n.stringResource
@@ -261,7 +264,16 @@ fun LoginScreen(
                             enabled = !state.isLoggingIn,
                         )
                     }
-                    else -> Spacer(Modifier.width(4.dp))
+                    else -> {
+                        val open = LocalOpenServer.current
+                        if (open != null && (splitWide || !allowWelcome)) {
+                            TextButton(onClick = open, enabled = !state.isBusy, shapes = ButtonDefaults.shapes()) {
+                                Icon(Icons.Outlined.Dns, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(localServerLabel())
+                            }
+                        } else Spacer(Modifier.width(4.dp))
+                    }
                 }
                 Spacer(Modifier.weight(1f))
                 LanguageQuickPill(
@@ -485,6 +497,7 @@ private fun LoginWelcomeStep(
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
+    val openServer = LocalOpenServer.current
     val compact = currentWidthClass() == WidthClass.Compact
     val reduced = LocalPikoMotion.current.reduced
     val expressive = remember { MotionScheme.expressive() }
@@ -538,19 +551,25 @@ private fun LoginWelcomeStep(
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Text(
-                    text = "Piko",
+                    text = if (openServer == null) "Piko" else "Piko LAN",
                     style = MaterialTheme.typography.displaySmall,
                     fontWeight = FontWeight.Bold,
                     color = colors.onSurface,
                 )
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    text = tr(
+                    text = if (openServer == null) tr(
                         "优雅、易用、高性能的 PikPak 客户端",
                         "An elegant, easy-to-use, high-performance PikPak client",
                         "洗練された、使いやすく高速な PikPak クライアント",
                         "세련되고 사용하기 쉬우며 고성능인 PikPak 클라이언트",
                         "優雅、易用、高效能的 PikPak 用戶端",
+                    ) else tr(
+                        "连接电脑看本地视频，或登录 PikPak 看网盘视频",
+                        "Watch videos from your computer or sign in to PikPak",
+                        "パソコンの動画を再生するか、PikPak にログインします",
+                        "컴퓨터의 동영상을 보거나 PikPak에 로그인하세요",
+                        "連接電腦看本機影片，或登入 PikPak 看雲端影片",
                     ),
                     style = MaterialTheme.typography.bodyLarge,
                     color = colors.onSurfaceVariant,
@@ -558,9 +577,7 @@ private fun LoginWelcomeStep(
                 )
             }
             Spacer(Modifier.height(32.dp))
-            Button(
-                onClick = onGetStarted,
-                modifier = (if (compact) {
+            val actionModifier = (if (compact) {
                     Modifier.fillMaxWidth()
                 } else {
                     Modifier.widthIn(min = 220.dp)
@@ -572,11 +589,31 @@ private fun LoginWelcomeStep(
                         val s = 0.94f + 0.06f * (1f - ctaSlide.value).coerceIn(0f, 1.05f)
                         scaleX = s
                         scaleY = s
-                    },
+                    }
+            if (openServer != null) {
+                Button(
+                    onClick = openServer,
+                    modifier = actionModifier,
+                    contentPadding = ButtonDefaults.contentPaddingFor(ButtonDefaults.MediumContainerHeight),
+                    shapes = ButtonDefaults.shapes(),
+                ) {
+                    Icon(Icons.Outlined.Dns, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text(localServerLabel())
+                }
+                Spacer(Modifier.height(10.dp))
+            }
+            Button(
+                onClick = onGetStarted,
+                modifier = actionModifier,
+                colors = if (openServer == null) ButtonDefaults.buttonColors() else ButtonDefaults.filledTonalButtonColors(),
                 contentPadding = ButtonDefaults.contentPaddingFor(ButtonDefaults.MediumContainerHeight),
                 shapes = ButtonDefaults.shapes(),
             ) {
-                Text(tr("开始使用", "Get started", "はじめる", "시작하기", "開始使用"))
+                Text(
+                    if (openServer == null) tr("开始使用", "Get started", "はじめる", "시작하기", "開始使用")
+                    else tr("PikPak 网盘", "PikPak drive", "PikPak ドライブ", "PikPak 드라이브", "PikPak 雲端硬碟"),
+                )
                 Spacer(Modifier.width(8.dp))
                 Icon(
                     imageVector = Icons.AutoMirrored.Outlined.ArrowForward,

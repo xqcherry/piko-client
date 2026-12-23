@@ -6,6 +6,7 @@ import dev.piko.shared.i18n.tr
 import dev.piko.shared.log.PikoLog
 import dev.piko.data.auth.AppLanguage
 
+import dev.piko.lan.ServerHome
 import android.Manifest
 import android.app.KeyguardManager
 import android.content.ContentResolver
@@ -185,6 +186,7 @@ class MainActivity : ComponentActivity() {
                 // cannot stay visible or interactive above AppLockOverlay; workspace state lives in services.
                 if (!isLocked) {
                     PikoApp(
+                        serverContent = { onExit -> ServerHome(onExit) },
                         onLanguageChanged = ::applyLanguage,
                         services = app.services,
                         platform = app.platform,

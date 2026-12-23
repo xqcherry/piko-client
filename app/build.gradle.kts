@@ -191,6 +191,13 @@ dependencies {
     implementation(libs.androidx.compose.foundation)
     debugImplementation(libs.androidx.compose.ui.tooling)
 
+    // Local server: pinned HTTPS and fully on-device QR recognition.
+    implementation(libs.okhttp)
+    implementation(libs.zxing.core)
+    implementation(libs.camera.camera2)
+    implementation(libs.camera.lifecycle)
+    implementation(libs.camera.view)
+
     // DataStore
     implementation(libs.androidx.datastore.preferences)
 
@@ -262,6 +269,8 @@ abstract class VerifyMergedManifestPermissionsTask : DefaultTask() {
             "android.permission.POST_NOTIFICATIONS",
             "android.permission.FOREGROUND_SERVICE",
             "android.permission.FOREGROUND_SERVICE_DATA_SYNC",
+            "android.permission.CAMERA",
+            "android.permission.ACCESS_LOCAL_NETWORK",
             "android.permission.USE_BIOMETRIC",
             dynamicReceiverPermission,
         )

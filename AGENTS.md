@@ -1,5 +1,11 @@
 # AGENTS.md
 
+## Piko LAN 安卓分支
+
+- Android 安装身份为 `dev.piko.lan`（调试包 `dev.piko.lan.debug`）。保留 `dev.piko` 源码命名空间，避免覆盖原版；不向本分支注入原版 APK 更新器，也不申请安装应用权限。
+- `app/src/main/kotlin/dev/piko/lan` 是 Android 本地服务器适配层。`ServerHome` 由解锁后的 `MainActivity` 注入，无需网盘账号。`ServerStorage` 仅在本机使用 Keystore 密文保存设备配对，媒体缓存和播放进度按服务器独立。不得将设备令牌写到 URL、日志或网盘同步。
+- `ServerApi` 仅访问用户选择的局域网地址，按证书指纹固定连接。扫码由 CameraX 和 ZXing 本机处理，只有点扫码才请求相机权限；手动连接发送配对码前须核对完整指纹。Android 37 起仅在首次网络操作时请求本地网络权限。原画走 `ServerByteSource`、`PikoMediaProxy` 和单个 `MpvPlaybackBackend`，不走网盘转码。
+
 Piko 是 PikPak 的第三方跨平台客户端。Android、Windows、macOS 与 Linux（后两者为实验性支持）共用一套 Material 3 Expressive 界面、业务能力与工作状态，按窗口可用净空间调整布局，按触摸与键鼠输入来源适配交互。业务逻辑与呈现状态位于 `shared`，共享界面按职责分层为 `ui-core`、五个并行叶模块（`ui-drive`、`ui-player`、`ui-settings`、`ui-transfers`、`ui-reader`）与聚合入口 `ui`，`app` 与 `desktopApp` 仅保留平台入口与原生能力实现。
 
 本文件记录跨模块的架构约束与工程约定。各模块与子领域的细则位于对应目录的 `AGENTS.md`：
@@ -28,7 +34,7 @@ Piko 是 PikPak 的第三方跨平台客户端。Android、Windows、macOS 与 L
 ```bash
 ./gradlew :app:compileDebugKotlin                 # Android 编译（自动启用 Android 目标）
 ./gradlew :desktopApp:compileKotlinDesktop        # Desktop 编译（默认 Desktop-only，不加载 Android 目标）
-./gradlew :app:installDebug                       # 安装至已连接 Android 设备（包名 dev.piko.debug）
+./gradlew :app:installDebug                       # 安装至已连接 Android 设备（包名 dev.piko.lan.debug）
 ./gradlew :desktopApp:hotRunDesktop               # 使用 JBR 25 启动支持 Compose Hot Reload 的桌面开发版
 ./gradlew :desktopApp:reload                      # 向运行中的 hotRunDesktop 窗口推送增量热重载
 pwsh -File scripts/run-desktop.ps1                # 导出 @argfile 并以独立 JVM 启动桌面开发版（不占用 Gradle Daemon）

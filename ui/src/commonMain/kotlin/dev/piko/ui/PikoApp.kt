@@ -6,7 +6,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import dev.piko.data.auth.AppLanguage
 import dev.piko.shared.i18n.PikoLocale
@@ -16,6 +19,7 @@ import dev.piko.ui.components.FullScreenLoading
 import dev.piko.ui.components.LocalPointerSource
 import dev.piko.ui.components.PointerSource
 import dev.piko.ui.components.trackPointerSource
+import dev.piko.ui.platform.LocalOpenServer
 import dev.piko.ui.platform.LocalPikoPlatform
 import dev.piko.ui.platform.PikoPlatform
 import dev.piko.ui.screens.archive.ArchiveExtractHost
@@ -44,6 +48,7 @@ fun PikoApp(
     videoPlayer: VideoPlayerHost,
     modifier: Modifier = Modifier,
     provideTheme: Boolean = true,
+    serverContent: (@Composable (onBack: () -> Unit) -> Unit)? = null,
     onLanguageChanged: (AppLanguage) -> Unit = {},
 ) {
     val appLanguage by services.preferences.appLanguageFlow.collectAsStateWithLifecycle(initialValue = PikoLocale.preference)
@@ -59,15 +64,23 @@ fun PikoApp(
     val driveAppearancePrefs by services.preferences.driveAppearancePrefsFlow.collectAsStateWithLifecycle(
         initialValue = services.preferences.currentSnapshot.driveAppearance,
     )
+    var showServer by rememberSaveable { mutableStateOf(false) }
+    val openServer = remember { { showServer = true } }
     platform.ProvideLocalizedEnvironment(effectiveLanguage) {
         CompositionLocalProvider(
             LocalAppLanguage provides effectiveLanguage,
+            LocalOpenServer provides if (serverContent == null) null else openServer,
             LocalPikoServices provides services,
             LocalPikoPlatform provides platform,
             LocalPointerSource provides pointerSource,
             LocalDriveAppearancePrefs provides driveAppearancePrefs,
         ) {
-            val appContent: @Composable () -> Unit = {
+            val appContent: @Composable () -> Unit = content@{
+                // This source has its own credentials, navigation, queue and playback history.
+                if (showServer && serverContent != null) {
+                    serverContent { showServer = false }
+                    return@content
+                }
                 val clientManager = services.clientManager
                 val currentClient by clientManager.currentClient.collectAsStateWithLifecycle()
                 val isInitializing by clientManager.isInitializing.collectAsStateWithLifecycle()

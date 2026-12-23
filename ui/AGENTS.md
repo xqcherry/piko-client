@@ -6,6 +6,10 @@ Android 与桌面端现已通过 Compose Multiplatform `1.13.0-rc01` 与 Android
 
 - **零中点文案红线（遵循 `rtx copy` §4.2）**：全界面所有用户可见文案、状态行、徽标、提示与多段元数据严禁使用任何中点或项目符号作为分隔符（`·`、`•`、`・`、`∙`、`‧`）。窄视口或放大字号下中点分隔易产生行首/行尾孤点，且破坏各语种自然韵律。多段并列元数据一律使用 `MetaRow` 或 `Row(horizontalArrangement = Arrangement.spacedBy(...))` 纯间距排版；自然语句与状态说明一律使用对应语种自然标点（简繁中文 `，`、英文 `, ` 或 `(...)`、日文 `、`、韩文 `, `）；列表预览项如需前导圆点使用图形组件绘制，不把 `•` 拼进字符串。Markdown 列表解析器（如 `ReleaseNotes.kt` 渲染 `- ` / `* ` 列表项）除外。
 
+## 本地服务器入口
+
+`PikoApp` 在账号门禁前按平台注入的可选 `serverContent` 选择来源。欢迎页和已登录账号切换区域仅调用 `LocalOpenServer`，不创建虚拟账号。Android 端的本地路由仍受应用锁保护；未注入该能力的平台保持原版布局。离开服务器时释放播放器和专用连接，不改动网盘的账号、文件索引和播放会话。
+
 ## 自适应工作区与状态归属
 
 界面架构遵循 `../docs/development/adaptive-frontend-framework.md` 与 `../docs/development/interaction-refactor.md`（审查与验收边界见 `../docs/development/interaction-refactor-review.md` 与 `../docs/development/interaction-workspace-validation.md`）。工作身份、业务能力、空间布局与输入方式四者相互正交，严禁以平台名称代替窗口容量或输入来源，亦严禁用 `isDesktopLayout()` 裁减业务功能。

@@ -1,0 +1,101 @@
+package dev.piko.lan
+
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
+import org.junit.Test
+import java.io.File
+import java.security.MessageDigest
+
+class ServerProtocolTest {
+    @Test
+    fun acceptsOnlyExplicitPrivateAddresses() {
+        val addresses = mapOf(
+            " 10.2.3.4 " to "https://10.2.3.4:9528",
+            "https://192.168.0.252:30211/" to "https://192.168.0.252:30211",
+            "172.16.0.1" to "https://172.16.0.1:9528",
+            "172.31.255.254:65535" to "https://172.31.255.254:65535",
+            "127.0.0.1:1024" to "https://127.0.0.1:1024",
+        )
+        addresses.forEach { (input, expected) -> assertEquals(expected, ServerAddress.parse(input).origin) }
+        listOf(
+            "http://10.1.2.3", "https://example.org", "192.168.0.1:80", "10.0.0.1:65536",
+            "172.32.0.1", "172.15.0.1", "8.8.8.8", "127.0.0.20", "10.0.0.1/internal",
+            "192.168.00.1", "010.0.0.1", "169.254.169.254", "[::1]", "10.0.0.1@1.1.1.1",
+            "localhost", "10.0.0.1:3456?token=test", "10.0.0.1:1234#frag", "",
+        ).forEach {
+            val error = assertThrows(ServerException::class.java) { ServerAddress.parse(it) }
+            assertEquals(Problem.ADDRESS, error.problem)
+        }
+    }
+
+    @Test
+    fun invitationsAreBoundedTypedAndRedacted() {
+        val invite = Invitation("10.0.0.1", "d".repeat(64), "00003456", "piko-server/1", 123)
+        val raw = serverJson.encodeToString(invite)
+        val parsed = Invitation.parse(raw)
+        assertEquals("00003456", parsed.code)
+        assertEquals("https://10.0.0.1:9528", parsed.address)
+        assertFalse(parsed.toString().contains(invite.code))
+        listOf(
+            raw.replace("piko-server/1", "piko-server/2"), raw.replace("00003456", "abcdefgh"),
+            raw.replace("00003456", "1234567"), raw.replace("dd", "ff11"),
+            raw.replace("10.0.0.1", "192.167.1.1"), "", "{}", raw + " ".repeat(2048),
+        ).forEach { input -> assertThrows(ServerException::class.java) { Invitation.parse(input) } }
+        val saved = SavedServer("test", "home", parsed.address, parsed.fingerprint, "phone", "private-token")
+        assertFalse(saved.toString().contains(saved.token))
+    }
+
+    @Test
+    fun mediaPresentationAndVersionsStayIndependent() {
+        val portrait = Media("f", "a", "片.mp4", "video", "v1", width = 1080, height = 1920)
+        assertEquals(9f / 16, portrait.aspect, 0.001f)
+        assertEquals(16f / 9, portrait.copy(height = 0).aspect, 0.001f)
+        assertFalse(portrait.cacheKey == portrait.copy(version = "v2").cacheKey)
+        assertTrue(portrait.copy(kind = "folder").folder)
+    }
+
+    /** Opt-in, localhost only. The isolated server fixture creates synthetic media and a single-use invitation. */
+    @Test
+    fun verifyLocalServerContract() {
+        val path = System.getenv("PIKO_TEST_INVITATION")
+        assumeTrue(!path.isNullOrBlank())
+        val link = Invitation.parse(File(requireNotNull(path)).readText())
+        val address = ServerAddress.parse(link.address)
+        require(address.host == "127.0.0.1")
+        runBlocking {
+            assertEquals(link.fingerprint, discoverFingerprint(address))
+            val wrong = if (link.fingerprint[0] == 'f') "0" else "f"
+            val untrusted = runCatching {
+                ServerApi.pair(address, wrong + link.fingerprint.drop(1), link.code, "Untrusted")
+            }.exceptionOrNull()
+            assertEquals(Problem.FINGERPRINT, (untrusted as ServerException).problem)
+            val server = ServerApi.pair(address, link.fingerprint, link.code, "Android JVM")
+            val replay = runCatching {
+                ServerApi.pair(address, link.fingerprint, link.code, "Replay")
+            }.exceptionOrNull()
+            assertEquals(Problem.EXPIRED, (replay as ServerException).problem)
+            ServerApi(server).use { api ->
+                api.check(server.serverId)
+                val lib = api.libraries().first()
+                val folder = api.page(lib.id, false)
+                val files = api.page(lib.id, true)
+                assertTrue(folder.items.any { it.folder })
+                assertTrue(files.items.none { it.folder })
+                assertEquals(lib.videos, files.items.size)
+                val item = files.items.first { it.size > BLOCK_BYTES }
+                val cover = api.thumbnail(item)
+                assertTrue(cover[0] == 0xff.toByte() && cover[1] == 0xd8.toByte())
+                val start = api.range(item, 0L, BLOCK_BYTES)
+                val second = api.range(item, 100L, 500)
+                assertTrue(MessageDigest.isEqual(start.copyOfRange(100, 600), second))
+                assertEquals(21, api.range(item, item.size - 21, 21).size)
+                val stale = runCatching { api.range(item.copy(version = "old"), 0L, 128) }.exceptionOrNull()
+                assertEquals(Problem.MISSING, (stale as ServerException).problem)
+            }
+        }
+    }
+}

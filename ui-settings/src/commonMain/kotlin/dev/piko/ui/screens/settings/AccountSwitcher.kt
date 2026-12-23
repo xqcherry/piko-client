@@ -15,7 +15,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Link
+import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material.icons.outlined.PersonAdd
+import dev.piko.ui.platform.LocalOpenServer
+import dev.piko.ui.platform.localServerLabel
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.Lifecycle
@@ -58,6 +61,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun AccountSwitcher(onLoggedOut: (() -> Unit)? = null) {
     val clientManager = LocalPikoServices.current.clientManager
+    val openServer = LocalOpenServer.current
     val others = otherAccounts()
     val scope = rememberCoroutineScope()
     var switching by remember { mutableStateOf<String?>(null) }
@@ -103,6 +107,14 @@ fun AccountSwitcher(onLoggedOut: (() -> Unit)? = null) {
             enabled = switching == null,
             onClick = { clientManager.beginAddingAccount() },
         )
+        if (openServer != null) {
+            SettingsRow(
+                title = localServerLabel(),
+                leading = { AvatarSlot(Icons.Outlined.Dns, MaterialTheme.colorScheme.primary) },
+                enabled = switching == null,
+                onClick = openServer,
+            )
+        }
         if (onLoggedOut != null) {
             SettingsRow(
                 title = if (others.isEmpty()) tr("退出登录", "Sign out", "ログアウト", "로그아웃", "登出") else tr("退出此账号", "Sign out of this account", "このアカウントからログアウト", "이 계정에서 로그아웃", "登出此帳號"),
