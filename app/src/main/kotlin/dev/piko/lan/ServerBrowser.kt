@@ -66,7 +66,15 @@ import kotlinx.coroutines.delay
 import java.io.IOException
 
 /** Keep the parent cursor and scroll position when opening a subfolder or a movie. */
-internal class ServerFolder(val id: String, val title: String, val recursive: Boolean = false) {
+internal class ServerFolder(
+    val id: String,
+    val title: String,
+    val recursive: Boolean = false,
+    val fromFeed: ServerReel? = null,
+    targetId: String? = null,
+) {
+    var highlight by mutableStateOf(targetId)
+    var locating by mutableStateOf(targetId != null)
     val files = mutableStateListOf<Media>()
     val list = LazyListState()
     val grid = LazyStaggeredGridState()
@@ -94,6 +102,8 @@ internal class ServerFolder(val id: String, val title: String, val recursive: Bo
 
     fun refresh() {
         epoch++
+        highlight = null
+        locating = false
         if (selecting) toggleSelection()
         files.clear()
         ids.clear()
@@ -130,7 +140,7 @@ internal fun ServerBrowser(server: SavedServer, storage: ServerStorage, onExit: 
     var failure by remember { mutableStateOf<Problem?>(null) }
     var reload by remember { mutableIntStateOf(0) }
     var playing by remember { mutableStateOf<Media?>(null) }
-    var feed by remember { mutableStateOf<ServerFeedRequest?>(null) }
+    var feed by remember { mutableStateOf<ServerReel?>(null) }
 
     fun back() {
         when {
@@ -138,7 +148,7 @@ internal fun ServerBrowser(server: SavedServer, storage: ServerStorage, onExit: 
             playing != null -> playing = null
             feed != null -> feed = null
             folder?.selecting == true -> folder.toggleSelection()
-            path.isNotEmpty() -> path.removeAt(path.lastIndex)
+            path.isNotEmpty() -> feed = path.removeAt(path.lastIndex).fromFeed
             else -> onExit()
         }
     }
@@ -178,8 +188,14 @@ internal fun ServerBrowser(server: SavedServer, storage: ServerStorage, onExit: 
         }
         return
     }
-    feed?.let { request ->
-        ServerFeed(media, history, request, onBack = ::back)
+    feed?.let { reel ->
+        ServerFeed(media, history, reel, onBack = ::back, onLocate = { file ->
+            val name = file.parentName.ifBlank {
+                path.lastOrNull { it.id == file.parentId }?.title ?: containingFolderText()
+            }
+            path.add(ServerFolder(file.parentId, name, fromFeed = reel, targetId = file.id))
+            feed = null
+        })
         return
     }
     playing?.let { item ->
@@ -217,7 +233,7 @@ internal fun ServerBrowser(server: SavedServer, storage: ServerStorage, onExit: 
                             else path.add(ServerFolder(folder.id, folder.title, recursive = true))
                         },
                         onFeed = {
-                            feed = ServerFeedRequest(folder.id, folder.title, if (folder.selecting) folder.selection.values.toList() else null)
+                            feed = ServerReel(api, folder.id, folder.title, if (folder.selecting) folder.selection.values.toList() else null)
                         },
                     )
                     FolderContents(media, folder) { file ->
@@ -272,6 +288,30 @@ private fun Library.details() = when (status) {
 
 @Composable
 internal fun FolderContents(media: ServerMedia, folder: ServerFolder, onClick: (Media) -> Unit) {
+    if (folder.locating) {
+        val problem = folder.problem
+        if (problem != null) PikoErrorState(problem.message(), { folder.problem = null }, Modifier.fillMaxSize())
+        else {
+            LaunchedEffect(folder, folder.epoch) {
+                // Resolve the target even when its directory spans more than one API page.
+                var index = folder.files.indexOfFirst { it.id == folder.highlight }
+                while (index < 0 && folder.cursor != "") {
+                    val start = folder.files.size
+                    folder.load(media.api)
+                    if (folder.problem != null) return@LaunchedEffect
+                    index = (start until folder.files.size).firstOrNull { folder.files[it].id == folder.highlight } ?: -1
+                }
+                if (index >= 0) folder.list.requestScrollToItem(index)
+                folder.locating = false
+            }
+            FullScreenLoading()
+        }
+        return
+    }
+    if (folder.highlight != null) LaunchedEffect(folder) {
+        delay(3_000)
+        folder.highlight = null
+    }
     if (folder.cursor == null) {
         val issue = folder.problem
         if (issue != null) PikoErrorState(issue.message(), folder::refresh, Modifier.fillMaxSize())
@@ -299,12 +339,14 @@ internal fun FolderContents(media: ServerMedia, folder: ServerFolder, onClick: (
     ) {
         items(folder.files, key = { it.id }, contentType = { it.kind }) { file ->
             Row(
-                Modifier.fillMaxWidth().combinedClickable(
-                    enabled = !folder.selecting || !file.folder,
-                    onClick = { onClick(file) },
-                    onLongClick = if (file.folder) null else ({ folder.select(file) }),
-                    onLongClickLabel = if (file.folder) null else selectVideosText(),
-                ).padding(horizontal = 16.dp, vertical = 8.dp),
+                Modifier.fillMaxWidth()
+                    .background(if (folder.highlight == file.id) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
+                    .combinedClickable(
+                        enabled = !folder.selecting || !file.folder,
+                        onClick = { onClick(file) },
+                        onLongClick = if (file.folder) null else ({ folder.select(file) }),
+                        onLongClickLabel = if (file.folder) null else selectVideosText(),
+                    ).padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(Modifier.size(width = 104.dp, height = 64.dp).clip(MaterialTheme.shapes.medium)) {

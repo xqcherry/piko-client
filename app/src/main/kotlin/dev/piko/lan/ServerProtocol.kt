@@ -109,6 +109,7 @@ internal data class Media(
     val durationMs: Long = 0,
     val width: Int = 0,
     val height: Int = 0,
+    val parentName: String = "",
 ) {
     val folder: Boolean get() = kind == "folder"
     val cacheKey: String get() = "$id:$version"

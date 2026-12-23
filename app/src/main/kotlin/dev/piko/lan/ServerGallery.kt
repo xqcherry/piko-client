@@ -24,7 +24,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.outlined.Circle
 import androidx.compose.material.icons.outlined.Reorder
-import androidx.compose.material.icons.outlined.Shuffle
+import androidx.compose.material.icons.outlined.SwipeVertical
 import androidx.compose.material.icons.automirrored.outlined.ViewQuilt
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
@@ -46,7 +46,7 @@ import dev.piko.ui.format.formatDurationMillis
 
 internal fun selectVideosText() = tr("选择视频", "Select videos", "動画を選択", "동영상 선택", "選取影片")
 internal fun selectedText(count: Int) = tr("已选 $count 个", "$count selected", "${count}件を選択", "${count}개 선택됨", "已選 $count 部")
-internal fun clipsText() = tr("随机片段", "Shuffle clips", "ランダム再生", "클립 셔플", "隨機片段")
+internal fun clipsText() = tr("信息流", "Feed", "フィード", "피드", "資訊流")
 
 @Composable
 internal fun FolderToolbar(folder: ServerFolder, onSwitch: () -> Unit, onFeed: () -> Unit) {
@@ -73,7 +73,7 @@ internal fun FolderToolbar(folder: ServerFolder, onSwitch: () -> Unit, onFeed: (
             modifier = button,
             contentPadding = PaddingValues(10.dp),
         ) {
-            Icon(Icons.Outlined.Shuffle, null, Modifier.size(20.dp))
+            Icon(Icons.Outlined.SwipeVertical, null, Modifier.size(20.dp))
             Spacer(Modifier.size(8.dp))
             Text(
                 if (!folder.selecting) clipsText()

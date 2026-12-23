@@ -3,77 +3,78 @@ package dev.piko.lan
 import android.content.SharedPreferences
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.VerticalPager
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.VolumeOff
-import androidx.compose.material.icons.automirrored.outlined.VolumeUp
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import dev.piko.data.auth.PlayerGestureDefaults
 import dev.piko.shared.i18n.tr
-import dev.piko.shared.state.CLIP_LENGTH_MS
+import dev.piko.ui.LocalPikoServices
 import dev.piko.ui.components.FullScreenLoading
 import dev.piko.ui.components.PikoEmptyState
 import dev.piko.ui.components.PikoErrorState
 import dev.piko.ui.components.PikoScaffold
 import dev.piko.ui.components.PikoTopBar
-import dev.piko.ui.components.TooltipIconButton
-import dev.piko.ui.format.formatDurationMillis
+import dev.piko.ui.platform.LocalPikoPlatform
+import dev.piko.ui.screens.clips.ClipFeedOverlay
+import dev.piko.ui.screens.clips.ClipTouchLayer
 import dev.piko.ui.screens.player.MpvVideoSurface
+import dev.piko.ui.screens.player.PlayerTheme
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+
+internal fun containingFolderText() =
+    tr("所在目录", "Folder", "フォルダ", "파일 위치", "所在目錄")
 
 @Composable
 internal fun ServerFeed(
     media: ServerMedia,
     history: SharedPreferences,
-    request: ServerFeedRequest,
+    reel: ServerReel,
     onBack: () -> Unit,
+    onLocate: (Media) -> Unit,
 ) {
-    val reel = remember(media, request) { ServerReel(media.api, request) }
-    val pager = rememberPagerState { reel.segments.size }
+    val pager = rememberPagerState(initialPage = reel.page) { reel.segments.size }
     var retry by remember { mutableIntStateOf(0) }
     LaunchedEffect(reel, retry) {
         snapshotFlow { pager.settledPage to pager.isScrollInProgress }.collect { (page, scrolling) ->
             if (!scrolling) {
+                reel.page = page
                 if (page > 64) {
-                    // Retain the last 48 clips and their exact time ranges for backward swipes.
+                    // Discard the old bookmarks together with their clips, not in an unbounded map.
                     reel.trim(page - 48)
                     pager.requestScrollToPage(48)
                 }
-                if (reel.segments.lastIndex - pager.settledPage <= 3) reel.extend()
+                if (reel.segments.lastIndex - reel.page <= 3) reel.extend()
             }
         }
     }
@@ -97,19 +98,90 @@ internal fun ServerFeed(
     val player = rememberPlayback(media, feed = true)
     val backend = player.backend
     val clip = segment.clip
+    val chrome = reel.chrome
+    val platform = LocalPikoPlatform.current
+    val lock = platform.rememberLandscapeLock()
+    val prefs = LocalPikoServices.current.preferences
+    val extend by prefs.clipAutoExtendFlow.collectAsState(initial = true)
+    val boostSpeed by prefs.playerBoostSpeedFlow.collectAsState(initial = PlayerGestureDefaults.BOOST_SPEED)
+    val step by prefs.playerSeekStepSecondsFlow.collectAsState(initial = PlayerGestureDefaults.SEEK_STEP_SECONDS)
     var full by remember { mutableStateOf(false) }
-    var muted by remember { mutableStateOf(false) }
-    val end = minOf(
-        clip.startMs + CLIP_LENGTH_MS,
-        clip.videoDurationMs.takeIf { it > 0 } ?: Long.MAX_VALUE,
-    )
-    player.Load(segment.file, clip.startMs, clip.occurrence)
-    LaunchedEffect(player, muted) { backend.setVolume(if (muted) 0f else 1f) }
+    var returnTo by remember(segment) { mutableStateOf<Long?>(null) }
+    var boosting by remember(segment) { mutableStateOf(false) }
+    var waiting by remember(segment) { mutableStateOf(false) }
+    val ready = player.showing(clip.occurrence) && player.ready && player.issue == null
+    val starKey = "star:${segment.file.id}"
+    var starred by remember(clip) { mutableStateOf(history.getBoolean(starKey, false)) }
+    fun setStar(value: Boolean) {
+        starred = value
+        history.edit().apply { if (value) putBoolean(starKey, true) else remove(starKey) }.apply()
+    }
 
-    // Never start another player. At most one speculative head and tail (1 MiB total)
-    // are fetched after a settled page has produced a frame. A gesture cancels its HTTP call.
-    val owner = LocalLifecycleOwner.current
+    player.Load(segment.file, segment.resumeAt, clip.occurrence)
+    LaunchedEffect(lock, chrome.landscape, full) {
+        if (chrome.landscape && !full) lock?.lock() else lock?.release()
+    }
+    platform.HideSystemBars()
+    LaunchedEffect(player, chrome.muted, chrome.volume, full) {
+        backend.setVolume(if (full) 1f else if (chrome.muted) 0f else chrome.volume)
+    }
+    if (boosting && !full) {
+        DisposableEffect(player, segment, boostSpeed) {
+            backend.setSpeed(boostSpeed)
+            onDispose { backend.setSpeed(1f) }
+        }
+    }
+    fun close() {
+        when {
+            full -> full = false
+            chrome.immersive -> chrome.immersive = false
+            chrome.landscape -> chrome.landscape = false
+            else -> onBack()
+        }
+    }
+    BackHandler { close() }
+
+    // MovieControls saves the movie clock on disposal. Only afterwards restore the feed clock.
+    LaunchedEffect(player, full, segment, extend, chrome.autoAdvance, ready) {
+        if (full || !ready) return@LaunchedEffect
+        returnTo?.let { position ->
+            backend.setSpeed(1f)
+            player.seek(position)
+            player.play()
+            returnTo = null
+        }
+        if (waiting && !chrome.autoAdvance) {
+            waiting = false
+            if (!player.ended) player.play()
+        }
+        snapshotFlow {
+            if (pager.isScrollInProgress) null
+            else Triple(backend.positionMillis, backend.durationMillis, player.ended)
+        }.collect { sample ->
+            if (sample == null) return@collect
+            val (position, duration, ended) = sample
+            when (segment.observe(position, duration, ended, extend, chrome.autoAdvance)) {
+                WindowAction.CONTINUE -> Unit
+                WindowAction.REPLAY -> {
+                    player.seek(clip.startMs)
+                    player.play()
+                }
+                WindowAction.NEXT -> {
+                    waiting = true
+                    player.pause()
+                    // Never turn to an empty page. A retry of the list request wakes this wait.
+                    snapshotFlow { !waiting || reel.segments.lastIndex > current || pager.isScrollInProgress }.first { it }
+                    if (waiting && !pager.isScrollInProgress && pager.settledPage == current) {
+                        pager.animateScrollToPage(current + 1)
+                    }
+                    waiting = false
+                }
+            }
+        }
+    }
+
     val next = reel.segments.getOrNull(current + 1)?.file
+    val owner = LocalLifecycleOwner.current
     LaunchedEffect(owner, player, clip.occurrence, next, full) {
         if (next == null || full || next.id == segment.file.id) return@LaunchedEffect
         owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
@@ -125,75 +197,47 @@ internal fun ServerFeed(
         }
     }
 
-    fun leaveMovie() {
-        full = false
-        backend.setSpeed(1f)
-        if (player.ended || backend.positionMillis !in clip.startMs until end) player.seek(clip.startMs)
-        player.play()
+    val scope = rememberCoroutineScope()
+    fun move(delta: Int) {
+        if (!pager.isScrollInProgress) scope.launch { pager.animateScrollToPage(current + delta) }
     }
-
-    BackHandler(enabled = full) { leaveMovie() }
-    LaunchedEffect(clip.occurrence, full, player.attempt, retry) {
-        if (full) return@LaunchedEffect
-        snapshotFlow {
-            player.showing(clip.occurrence) && player.ready && player.issue == null &&
-                (player.ended || backend.positionMillis >= end) && !pager.isScrollInProgress
-        }.first { it }
-        player.pause()
-        snapshotFlow { reel.segments.lastIndex > current || reel.failure != null }.first { it }
-        if (!pager.isScrollInProgress && pager.settledPage == current && current < reel.segments.lastIndex) {
-            pager.animateScrollToPage(current + 1)
+    fun toggle() {
+        if (!ready) return
+        if (player.ended || waiting) {
+            waiting = false
+            player.seek(clip.startMs)
         }
+        player.toggle()
     }
 
-    Box(Modifier.fillMaxSize().background(Color.Black)) {
-        // The same TextureView stays attached while the pager moves. Neighbours only show
-        // a poster; starting a second decoder during the gesture causes overlapping audio.
-        MpvVideoSurface(
-            backend,
-            modifier = Modifier.fillMaxSize().graphicsLayer {
-                translationY = if (full) 0f else (current - pager.currentPage - pager.currentPageOffsetFraction) * size.height
-            },
-            useTextureView = true,
-        )
-        if (full) {
-            MovieControls(player, segment.file, history, ::leaveMovie)
-        } else {
+    PlayerTheme {
+        Box(Modifier.fillMaxSize().background(Color.Black)) {
+            // One persistent TextureView and one audio source. Only the picture moves with a swipe.
+            FeedVideo(media, player, segment.file, pager, current, full)
+            if (full) {
+                MovieControls(player, segment.file, history, ::close)
+                return@Box
+            }
             VerticalPager(
-                state = pager,
-                modifier = Modifier.fillMaxSize(),
-                key = { reel.segments[it].clip.occurrence },
-                beyondViewportPageCount = 1,
+                state = pager, modifier = Modifier.fillMaxSize(),
+                key = { reel.segments[it].clip.occurrence }, beyondViewportPageCount = 1,
             ) { page ->
                 val entry = reel.segments[page]
-                val active = page == current
                 Box(Modifier.fillMaxSize()) {
-                    if (!active || !player.showing(clip.occurrence) || !player.ready) {
+                    if (page != current || !ready) {
                         ServerThumbnail(media, entry.file, Modifier.fillMaxSize(), scale = ContentScale.Fit)
                         Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.32f)))
                     }
-                    if (active) {
-                        Box(
-                            Modifier.fillMaxSize().clickable(
-                                enabled = player.ready && player.issue == null,
-                                onClickLabel = playLabel(backend.isPlaying),
-                                interactionSource = null,
-                                indication = null,
-                                onClick = player::toggle,
-                            ),
+                    if (page == current) {
+                        ClipTouchLayer(
+                            state = chrome,
+                            paused = !backend.isPlaying,
+                            onTogglePause = ::toggle,
+                            onStar = { setStar(true) },
+                            onBoost = { boosting = it && ready && backend.isPlaying },
                         )
-                        PlaybackStatus(player, showPaused = true)
-                        ClipFooter(
-                            player, segment, end, muted,
-                            onMute = { muted = !muted },
-                            onFull = {
-                                full = true
-                                muted = false
-                                if (player.ended) player.seek(0)
-                                player.play()
-                            },
-                        )
-                        if (current == reel.segments.lastIndex && reel.failure != null) {
+                        PlaybackStatus(player)
+                        if (next == null && reel.failure != null) {
                             FilledTonalButton(
                                 onClick = { retry++ },
                                 modifier = Modifier.align(Alignment.Center).padding(top = 150.dp),
@@ -202,54 +246,80 @@ internal fun ServerFeed(
                     }
                 }
             }
-            MovieHeader(request.title, onBack)
+            ClipFeedOverlay(
+                state = chrome,
+                title = reel.title,
+                clip = clip,
+                folderName = segment.file.parentName.takeIf { clip.parentId != reel.folderId },
+                locateLabel = containingFolderText(),
+                starred = starred,
+                paused = ready && !backend.isPlaying && !backend.isBuffering && !player.ended,
+                boostSpeed = boostSpeed.takeIf { boosting },
+                lengthMillis = segment.length,
+                position = {
+                    if (ready) (backend.positionMillis - clip.startMs).coerceIn(0, segment.length) else segment.offset
+                },
+                buffered = {
+                    if (ready) (backend.bufferedPositionMillis - clip.startMs).coerceIn(0, segment.length) else 0L
+                },
+                seekStepMillis = step * 1000L,
+                onSeek = {
+                    if (ready) {
+                        player.seek(segment.seek(it, extend && !chrome.autoAdvance))
+                        if (waiting) player.play()
+                        waiting = false
+                    }
+                },
+                onTogglePause = ::toggle,
+                onToggleStar = { setStar(!starred) },
+                onPlayFull = {
+                    if (ready) {
+                        lock?.release()
+                        boosting = false
+                        returnTo = if (player.ended) clip.startMs else backend.positionMillis
+                        full = true
+                        player.play()
+                    }
+                },
+                onLocate = {
+                    player.pause()
+                    reel.page = current
+                    onLocate(segment.file)
+                },
+                onPrevious = if (current > 0) ({ move(-1) }) else null,
+                onNext = if (next != null) ({ move(1) }) else null,
+                onClose = ::close,
+                canRotate = lock != null,
+            )
         }
     }
 }
 
 @Composable
-private fun BoxScope.ClipFooter(
+private fun BoxScope.FeedVideo(
+    media: ServerMedia,
     player: ServerPlayback,
-    segment: Segment,
-    end: Long,
-    muted: Boolean,
-    onMute: () -> Unit,
-    onFull: () -> Unit,
+    file: Media,
+    pager: PagerState,
+    current: Int,
+    full: Boolean,
 ) {
-    val clip = segment.clip
-    Column(
-        modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-            .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.82f))))
-            .safeDrawingPadding().padding(start = 20.dp, top = 44.dp, end = 20.dp, bottom = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+    val fit = !full && file.width > 0 && file.height > 0
+    Box(
+        Modifier.fillMaxSize().graphicsLayer {
+            translationY = if (full) 0f else (current - pager.currentPage - pager.currentPageOffsetFraction) * size.height
+        },
+        contentAlignment = Alignment.Center,
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Column(Modifier.weight(1f)) {
-                Text(
-                    clip.name.substringBeforeLast('.'), color = Color.White, style = MaterialTheme.typography.titleMedium,
-                    maxLines = 2, overflow = TextOverflow.Ellipsis,
-                )
-                val duration = if (clip.videoDurationMs > 0) " / " + formatDurationMillis(clip.videoDurationMs) else ""
-                Text(
-                    formatDurationMillis(clip.startMs) + " – " + formatDurationMillis(end) + duration,
-                    color = Color.White.copy(alpha = 0.83f), style = MaterialTheme.typography.labelMedium,
-                )
-            }
-            TooltipIconButton(
-                icon = if (muted) Icons.AutoMirrored.Outlined.VolumeOff else Icons.AutoMirrored.Outlined.VolumeUp,
-                label = if (muted) tr("取消静音", "Unmute", "ミュート解除", "음소거 해제", "取消靜音")
-                    else tr("静音", "Mute", "ミュート", "음소거", "靜音"),
-                onClick = onMute, tint = Color.White,
-            )
-            FilledTonalButton(onClick = onFull, enabled = player.ready && player.issue == null) {
-                Text(tr("看全片", "Full video", "全編再生", "전체 영상", "看完整影片"))
-            }
+        if (fit) {
+            // The server URL must never enter the cloud Coil loader or its disk cache.
+            ServerThumbnail(media, file, Modifier.fillMaxSize().blur(28.dp))
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f)))
         }
-        LinearProgressIndicator(
-            progress = {
-                ((player.backend.positionMillis - clip.startMs).toFloat() / (end - clip.startMs).coerceAtLeast(1L)).coerceIn(0f, 1f)
-            },
-            modifier = Modifier.fillMaxWidth(), color = Color.White, trackColor = Color.White.copy(alpha = 0.35f),
+        MpvVideoSurface(
+            player.backend,
+            modifier = if (fit) Modifier.aspectRatio(file.width.toFloat() / file.height) else Modifier.fillMaxSize(),
+            useTextureView = true,
         )
     }
 }

@@ -13,14 +13,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.Replay
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
@@ -159,7 +157,7 @@ internal fun BoxScope.MovieHeader(title: String, onBack: () -> Unit) {
 }
 
 @Composable
-internal fun BoxScope.PlaybackStatus(player: ServerPlayback, showPaused: Boolean = false) {
+internal fun BoxScope.PlaybackStatus(player: ServerPlayback) {
     val issue = player.issue
     when {
         issue != null -> Column(
@@ -173,7 +171,5 @@ internal fun BoxScope.PlaybackStatus(player: ServerPlayback, showPaused: Boolean
         }
         !player.ready || player.backend.isBuffering ->
             CompactProgressIndicator(Modifier.align(Alignment.Center), size = 38.dp, color = Color.White)
-        showPaused && !player.backend.isPlaying ->
-            Icon(Icons.Filled.PlayArrow, null, Modifier.align(Alignment.Center).size(64.dp), tint = Color.White)
     }
 }

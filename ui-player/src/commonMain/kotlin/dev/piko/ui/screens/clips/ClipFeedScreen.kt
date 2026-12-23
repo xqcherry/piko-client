@@ -1504,19 +1504,19 @@ private const val FILL_TOLERANCE = 0.3f
 private const val SURFACE_RESIZE_SETTLE = 250L
 
 /** 底部遮罩占画面高度的比例，盖住说明与操作栏。横屏时操作栏横排、说明较矮，遮罩跟着矮些。 */
-private const val BOTTOM_SCRIM_FRACTION = 0.45f
-private const val LANDSCAPE_BOTTOM_SCRIM_FRACTION = 0.35f
+internal const val BOTTOM_SCRIM_FRACTION = 0.45f
+internal const val LANDSCAPE_BOTTOM_SCRIM_FRACTION = 0.35f
 
 /**
  * 区域矮于这个高度时按横屏排控件。看高度不看宽高比：竖排的操作栏连同标签约 250dp，加上顶栏与说明，
  * 不到这个高度就与顶栏挤在一起；桌面的独立窗口与侧栏够高，照竖屏排，与 isHeightCompact 同一条线。
  */
-private val LandscapeBelowHeight = 480.dp
+internal val LandscapeBelowHeight = 480.dp
 
 /** 暂停图标进出时的缩放起点：从大收到原大，像是按下去的。 */
 private const val PAUSED_MARK_ENTER_SCALE = 1.3f
 
 /** 双击冒出的星左右歪斜的最大角度。 */
-private const val BURST_TILT = 15f
+internal const val BURST_TILT = 15f
 
 private const val TAG = "Clips"

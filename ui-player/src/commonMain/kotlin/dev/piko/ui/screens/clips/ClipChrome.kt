@@ -645,6 +645,8 @@ internal fun ClipControls(
     onVault: (() -> Unit)? = null,
     onDownload: (() -> Unit)? = null,
     editScope: PlayerBarEditScope? = null,
+    locateLabel: String? = null,
+    fullLabel: String? = null,
 ) {
     val isPreview = editScope != null
     val resolvedLayout = layout ?: LocalPlayerLayoutPrefs.current.clipsLayout(isLandscape = landscape)
@@ -684,6 +686,8 @@ internal fun ClipControls(
             onToggleStar = onToggleStar,
             onPlayFull = onPlayFull,
             onLocate = onLocate,
+            locateLabel = locateLabel,
+            fullLabel = fullLabel,
             compact = compact,
             horizontal = landscape,
             paused = paused,
@@ -708,6 +712,8 @@ private fun ClipActionRail(
     onToggleStar: () -> Unit,
     onPlayFull: () -> Unit,
     onLocate: () -> Unit,
+    locateLabel: String?,
+    fullLabel: String?,
     compact: Boolean,
     horizontal: Boolean,
     paused: Boolean,
@@ -793,14 +799,14 @@ private fun ClipActionRail(
 
                 PlayerControlId.OpenFull -> renderAction(
                     Icons.Outlined.OpenInFull,
-                    tr("播放全片", "Play full video", "本編を再生", "전체 재생", "播放全片"),
+                    fullLabel ?: tr("播放全片", "Play full video", "本編を再生", "전체 재생", "播放全片"),
                     onPlayFull,
                     Color.Unspecified,
                 )
 
                 PlayerControlId.OpenFolder -> renderAction(
                     Icons.Outlined.FolderOpen,
-                    tr("在网盘中显示", "Show in drive", "ドライブで表示", "드라이브에서 보기", "在雲端硬碟中顯示"),
+                    locateLabel ?: tr("在网盘中显示", "Show in drive", "ドライブで表示", "드라이브에서 보기", "在雲端硬碟中顯示"),
                     onLocate,
                     Color.Unspecified,
                 )

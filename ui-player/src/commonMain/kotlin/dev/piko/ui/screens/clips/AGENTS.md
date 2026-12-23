@@ -2,6 +2,10 @@
 
 信息流以竖向翻页短视频形态随机抽取片中 `30 秒` 片段供快速浏览探索。未处于多选模式时，抽取范围为**打开瞬间网盘页当前目录及其全部子目录**中的正片视频（进入其他子目录浏览不会篡改已打开信息流的作用域）；在多选模式下点击信息流入口打开时，则仅抽取所选的那批视频，不展开所选文件夹，且临时选中范围不读写普通文件夹的持久化队列。核心会话、切片校准与流调度位于 `shared/.../shared/state/ClipFeedSession.kt`、`ClipStreams.kt`、`ClipFeedSelection.kt` 以及 `shared/.../shared/media/PreparedClip.kt`、`TsTimestamps.kt`、`ClipCache.kt`。
 
+## Android 本地服务器适配
+
+`ClipFeedOverlay` 与 `ClipTouchLayer` 对外复用 `ClipFeedTopBar`、`ClipControls`、`BottomScrim`、`ClipProgressBar`、暂停与倍速标记，展示和手势不持有网盘账号。Android 的 `ServerFeed` 负责唯一原画播放器、认证封面、按片段的独立相对时钟与服务器范围星标；本地文件的顺延上限是原片末尾，不使用网盘的 TS 窗口、定位或缓存。以下三播放器、转码与账号会话规则针对网盘源。
+
 ## 容器形态、挂起与定位返回
 
 - **自适应呈现与独立窗口**：当主窗口横向内容容量充足时，信息流作为文件列表右侧的并列侧栏展示（桌面端与宽屏 Android 平板均适用）；容量不足时切换为完整页面展示，并支持主动进入全屏模式；在支持多窗口的桌面平台上还可弹出为独立窗口（`ClipFeedWindow`）。链接导入草稿已独立为工作区上下文标签（`WorkspaceContexts`），不再与信息流争用网盘页右栏；切换文件标签、往返宽窄布局或在主窗口与独立窗口间停靠/弹出时，均复用同一个进程级 `ClipFeedSession` 及其已预取的 `ClipStreams` 资源，同一时刻仅在当前激活的展示宿主内解码播放。严禁增设范围下拉菜单或「订阅」入口。
