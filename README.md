@@ -43,6 +43,30 @@
 
 服务端管理页默认在本机地址 `http://127.0.0.1:9527` 打开；手机连接使用局域网地址和端口 `9528`。
 
+## 从源码构建
+
+需要准备 Android SDK 和 JDK 21 或更高版本；项目使用 JDK 25 工具链，Gradle 会自动解析所需工具链，首次构建需要联网下载依赖。
+
+```bash
+git clone https://github.com/xqcherry/piko-client.git
+cd piko-client
+./gradlew :app:assembleDebug
+```
+
+本地调试 APK 会生成在 `app/build/outputs/apk/debug/app-debug.apk`，仅用于本地开发测试。
+
+如需自行构建正式签名包，请配置自己的 Android 签名后执行：
+
+```bash
+ANDROID_KEYSTORE_PATH=/path/to/release.jks \
+ANDROID_KEYSTORE_PASSWORD=your-store-password \
+ANDROID_KEY_ALIAS=your-key-alias \
+ANDROID_KEY_PASSWORD=your-key-password \
+./gradlew :app:assembleRelease
+```
+
+正式签名 APK 会生成在 `app/build/outputs/apk/release/`。签名文件和密码不要提交到仓库。
+
 ## 二开新增
 
 ### 本地服务器入口
@@ -81,32 +105,6 @@
 ## 原项目功能
 
 本分支完整保留原项目的既有功能，未移除或改变原项目入口；本 README 不重复介绍这些功能。原项目功能的具体说明、使用方式和更新日志请查看 [NihilDigit/piko](https://github.com/NihilDigit/piko)。
-
-## 常见问题
-
-**手机找不到服务端？**
-
-确认手机和电脑在同一局域网，服务端已启动，手机接口端口（默认 `9528`）未被防火墙或路由器隔离。部分路由器的「AP 隔离」或访客网络会阻止设备互相访问。
-
-**看不到图片？**
-
-服务端默认只共享视频。请在服务端管理页为对应目录开启「共享图片」；支持 JPG、JPEG、PNG、WebP 和 GIF，旧版服务端不支持图片共享。
-
-**使用本地服务器需要登录 PikPak 吗？**
-
-不需要。只有使用原项目的 PikPak 功能时才需要登录 PikPak。两类入口互不影响。
-
-**配对失效或更换了服务器地址？**
-
-在客户端编辑服务器地址，或在服务端「设备管理」中撤销旧设备后重新生成配对码。服务端地址或局域网 IP 变化后也需要重新配对或更新地址。
-
-**播放不流畅或格式不支持？**
-
-本地播放使用原项目的 mpv/FFmpeg 播放链路，具体支持范围取决于设备解码能力和媒体格式。可以先确认局域网连接稳定，并尝试切换原画播放或使用服务端支持的视频格式。
-
-**App 如何更新？**
-
-从 Releases 下载新版安装包覆盖安装即可；包名保持为 `dev.piko.lan`。更新前建议确认设备上的本地服务器配对信息仍可正常使用。
 
 ## 许可与致谢
 

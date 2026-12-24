@@ -43,6 +43,30 @@ Android 8.0 or later is required. Android may ask you to allow installation from
 
 The server admin page opens at `http://127.0.0.1:9527` on the server machine. Phone connections use the computer's LAN address and port `9528`.
 
+## Build from source
+
+You need the Android SDK and JDK 21 or later. The project uses a JDK 25 toolchain, which Gradle resolves automatically; the first build also needs network access to download dependencies.
+
+```bash
+git clone https://github.com/xqcherry/piko-client.git
+cd piko-client
+./gradlew :app:assembleDebug
+```
+
+The local debug APK is written to `app/build/outputs/apk/debug/app-debug.apk` and is intended only for local development.
+
+To build a signed release package, configure your own Android signing details and run:
+
+```bash
+ANDROID_KEYSTORE_PATH=/path/to/release.jks \
+ANDROID_KEYSTORE_PASSWORD=your-store-password \
+ANDROID_KEY_ALIAS=your-key-alias \
+ANDROID_KEY_PASSWORD=your-key-password \
+./gradlew :app:assembleRelease
+```
+
+The signed release APK is written to `app/build/outputs/apk/release/`. Do not commit signing files or passwords to the repository.
+
 ## Fork additions
 
 ### Local server entry
@@ -81,32 +105,6 @@ The server admin page opens at `http://127.0.0.1:9527` on the server machine. Ph
 ## Original project features
 
 This fork preserves all existing features and entry points of the original project. This README does not repeat their documentation; see [NihilDigit/piko](https://github.com/NihilDigit/piko) for the original project's feature descriptions, usage, and release notes.
-
-## FAQ
-
-**Can't find the server on my phone?**
-
-Make sure the phone and computer are on the same LAN, the server is running, and the phone port (default `9528`) is not blocked by a firewall or router isolation. Guest networks and router "AP isolation" settings can prevent devices from reaching each other.
-
-**Why don't images appear?**
-
-The server shares videos only by default. Enable **Share images** for the relevant folder in the server admin page. JPG, JPEG, PNG, WebP, and GIF are supported; older servers do not support image sharing.
-
-**Do I need a PikPak account for the local server?**
-
-No. A PikPak account is only needed for the original PikPak features. The two entries are independent.
-
-**Pairing expired or the server address changed?**
-
-Edit the server address in the client, or revoke the old device in the server's **Devices** page and generate a new pairing code. If the server's LAN IP changes, update the address or pair again.
-
-**Playback is slow or the format is unsupported?**
-
-Local playback uses the original project's mpv/FFmpeg playback stack. Supported formats depend on the device's decoders and the media format. Check the LAN connection first, try original-quality playback, and use a video format supported by the server.
-
-**How do I update the app?**
-
-Download the newer package from Releases and install it over the existing installation; the app ID remains `dev.piko.lan`. Check that the local-server pairing still works after updating.
 
 ## License and credits
 
