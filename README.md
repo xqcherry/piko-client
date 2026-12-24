@@ -15,9 +15,9 @@
 
 在电脑上运行 [Piko LAN 服务端](https://github.com/xqcherry/piko-server) 并添加共享目录。手机和电脑连接同一局域网后，在客户端打开「本地服务器」→「添加服务器」，扫码或手动配对即可。
 
-<p align="center">
-  <img src="docs/screenshots/lan/gallery.png" width="360" alt="Piko LAN 客户端界面">
-</p>
+| 本地瀑布流 | 视频信息流 | 原图浏览 |
+| :---: | :---: | :---: |
+| <img src="docs/screenshots/lan/gallery.png" width="220" alt="按类型筛选共享目录中的图片和视频"> | <img src="docs/screenshots/lan/feed.png" width="220" alt="上下滑动切换视频，点按播放全片"> | <img src="docs/screenshots/lan/viewer.png" width="220" alt="左右翻页查看共享原图"> |
 
 ## 下载与安装
 

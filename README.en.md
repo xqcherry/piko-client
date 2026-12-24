@@ -15,9 +15,9 @@
 
 Run [Piko LAN Server](https://github.com/xqcherry/piko-server) on your computer and add shared folders. With the phone and computer on the same LAN, open **Local Server → Add Server** in the client and pair by QR code or manually.
 
-<p align="center">
-  <img src="docs/screenshots/lan/gallery.png" width="360" alt="Piko LAN Client interface">
-</p>
+| Local gallery | Video feed | Image viewer |
+| :---: | :---: | :---: |
+| <img src="docs/screenshots/lan/gallery.png" width="220" alt="Filter images and videos in a shared folder"> | <img src="docs/screenshots/lan/feed.png" width="220" alt="Swipe vertically between videos and open the full video"> | <img src="docs/screenshots/lan/viewer.png" width="220" alt="Page through shared original images"> |
 
 ## Download and install
 
