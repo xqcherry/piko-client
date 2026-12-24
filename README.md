@@ -1,51 +1,51 @@
-# Piko LAN 客户端
+# Piko LAN Client
 
-简体中文 | [English](README.en.md)
+English | [简体中文](README.zh-Hans.md)
 
-> 本项目基于 [NihilDigit/piko](https://github.com/NihilDigit/piko) 二次开发，非官方版本。感谢原作者 NihilDigit 和所有 Piko 贡献者。
+> This project is an unofficial fork based on [NihilDigit/piko](https://github.com/NihilDigit/piko). Thanks to NihilDigit and all Piko contributors.
 >
-> 本分支完整保留原项目的既有功能，本 README 只介绍新增的局域网能力。原项目的具体功能与用法请查看 [上游项目文档](https://github.com/NihilDigit/piko)。
+> All existing features of the original project are preserved. This README only documents the added LAN capabilities. For the original project's features and usage, see the [upstream project](https://github.com/NihilDigit/piko).
 
 [![Android 8.0+](https://img.shields.io/badge/Android-8.0%2B-23865B?logo=android&logoColor=white)](app/build.gradle.kts)
-[![配套服务端](https://img.shields.io/badge/Piko_LAN-Server-2563EB?logo=github)](https://github.com/xqcherry/piko-server)
+[![Piko LAN Server](https://img.shields.io/badge/Piko_LAN-Server-2563EB?logo=github)](https://github.com/xqcherry/piko-server)
 [![Release](https://img.shields.io/badge/release-GitHub-2563EB?logo=github)](https://github.com/xqcherry/piko-client/releases/latest)
 [![AGPL-3.0-or-later](https://img.shields.io/badge/license-AGPL--3.0--or--later-5755A5)](LICENSE)
 
-**在 Android 手机上通过局域网浏览电脑里的视频和图片，无需登录网盘。**
+**Browse videos and images from your computer on an Android phone over your local network, without signing in to a cloud drive.**
 
-在电脑上运行 [Piko LAN 服务端](https://github.com/xqcherry/piko-server) 并添加共享目录。手机和电脑连接同一局域网后，在客户端打开「本地服务器」→「添加服务器」，扫码或手动配对即可。
+Run [Piko LAN Server](https://github.com/xqcherry/piko-server) on your computer and add shared folders. With the phone and computer on the same LAN, open **Local Server → Add Server** in the client and pair by QR code or manually.
 
-| 本地瀑布流 | 视频信息流 | 原图浏览 |
+| Local gallery | Video feed | Image viewer |
 | :---: | :---: | :---: |
-| ![按类型筛选共享目录中的图片和视频](docs/screenshots/lan/gallery.png) | ![上下滑动切换视频，点按播放全片](docs/screenshots/lan/feed.png) | ![左右翻页查看共享原图](docs/screenshots/lan/viewer.png) |
+| ![Filter images and videos in a shared folder](docs/screenshots/lan/gallery.png) | ![Swipe vertically between videos and open the full video](docs/screenshots/lan/feed.png) | ![Page through shared original images](docs/screenshots/lan/viewer.png) |
 
-## 下载与安装
+## Download and install
 
-从 [GitHub Releases](https://github.com/xqcherry/piko-client/releases/latest) 下载签名安装包：
+Download a signed package from [GitHub Releases](https://github.com/xqcherry/piko-client/releases/latest):
 
-| 文件 | 说明 |
+| File | Purpose |
 | --- | --- |
-| `Piko-LAN-<版本>-android-universal.apk` | 通用安装包，不确定设备 CPU 架构时使用 |
-| `Piko-LAN-<版本>-android-arm64-v8a.apk` | 适用于大多数现代 Android 手机 |
-| `Piko-LAN-<版本>-android-armeabi-v7a.apk` | 适用于较旧的 32 位设备 |
-| `Piko-LAN-<版本>-android-x86_64.apk` | 适用于 x86_64 模拟器等设备 |
-| `SHA256SUMS.txt` | 安装包校验和 |
+| `Piko-LAN-<version>-android-universal.apk` | Universal APK; use this if you are unsure of the device CPU architecture |
+| `Piko-LAN-<version>-android-arm64-v8a.apk` | Most modern Android phones |
+| `Piko-LAN-<version>-android-armeabi-v7a.apk` | Older 32-bit devices |
+| `Piko-LAN-<version>-android-x86_64.apk` | x86_64 devices such as emulators |
+| `SHA256SUMS.txt` | Package checksums |
 
-要求 Android 8.0 或更高版本。首次安装时，Android 可能要求允许安装未知来源应用；连接时可能请求相机权限（仅扫码时使用）和本地网络权限。
+Android 8.0 or later is required. Android may ask you to allow installation from unknown sources. When connecting, it may also request camera permission (used only for QR scanning) and local network permission.
 
-## 快速开始
+## Quick start
 
-1. 在电脑上启动 [Piko LAN 服务端](https://github.com/xqcherry/piko-server)，添加要共享的视频或图片目录。
-2. 确认手机和电脑连接同一局域网。
-3. 打开客户端的「本地服务器」→「添加服务器」。
-4. 扫描服务端「设备管理」中生成的一次性二维码，或手动输入服务端地址、端口和配对码。
-5. 配对成功后即可浏览共享目录、播放视频和查看图片。
+1. Start [Piko LAN Server](https://github.com/xqcherry/piko-server) on your computer and add folders containing videos or images.
+2. Make sure the phone and computer are on the same LAN.
+3. Open **Local Server → Add Server** in the client.
+4. Scan the one-time QR code shown under **Devices** in the server admin page, or enter the server address, port, and pairing code manually.
+5. Once paired, browse the shared folders, play videos, and view images.
 
-服务端管理页默认在本机地址 `http://127.0.0.1:9527` 打开；手机连接使用局域网地址和端口 `9528`。
+The server admin page opens at `http://127.0.0.1:9527` on the server machine. Phone connections use the computer's LAN address and port `9528`.
 
-## 从源码构建
+## Build from source
 
-需要准备 Android SDK 和 JDK 21 或更高版本；项目使用 JDK 25 工具链，Gradle 会自动解析所需工具链，首次构建需要联网下载依赖。
+You need the Android SDK and JDK 21 or later. The project uses a JDK 25 toolchain, which Gradle resolves automatically; the first build also needs network access to download dependencies.
 
 ```bash
 git clone https://github.com/xqcherry/piko-client.git
@@ -53,9 +53,9 @@ cd piko-client
 ./gradlew :app:assembleDebug
 ```
 
-本地调试 APK 会生成在 `app/build/outputs/apk/debug/app-debug.apk`，仅用于本地开发测试。
+The local debug APK is written to `app/build/outputs/apk/debug/app-debug.apk` and is intended only for local development.
 
-如需自行构建正式签名包，请配置自己的 Android 签名后执行：
+To build a signed release package, configure your own Android signing details and run:
 
 ```bash
 ANDROID_KEYSTORE_PATH=/path/to/release.jks \
@@ -65,50 +65,50 @@ ANDROID_KEY_PASSWORD=your-key-password \
 ./gradlew :app:assembleRelease
 ```
 
-正式签名 APK 会生成在 `app/build/outputs/apk/release/`。签名文件和密码不要提交到仓库。
+The signed release APK is written to `app/build/outputs/apk/release/`. Do not commit signing files or passwords to the repository.
 
-## 二开新增
+## Fork additions
 
-### 本地服务器入口
+### Local server entry
 
-- 独立的本地服务器登录入口，不需要 PikPak 账号即可使用局域网功能。
-- 支持扫码配对、手动配对、编辑和移除服务器、撤销配对、断线重试。
-- 连接时固定校验服务端证书指纹，不依赖云账号或云盘鉴权。
+- A separate local-server entry that works without a PikPak account.
+- QR pairing, manual pairing, editing/removing servers, revoking pairings, and retrying after disconnects.
+- The server certificate fingerprint is pinned during connection; cloud accounts and cloud-drive authentication are not involved.
 
-### 局域网浏览与播放
+### LAN browsing and playback
 
-- 支持目录与瀑布流浏览，可按「全部」「视频」「图片」筛选。
-- 视频支持原画播放、暂停、拖动定位、续播和全片播放。
-- 目录树、分页浏览和返回位置会保留在当前页面中。
+- Browse as a directory list or waterfall grid, filtered by **All**, **Videos**, or **Images**.
+- Videos support original-quality playback, pause, seeking, resume, and switching to the full video.
+- Directory tree state, pagination state, and the return position are preserved within the current page.
 
-### 本地信息流
+### Local feed
 
-- 复用原版信息流的上下滑动交互，默认从视频中随机选取 30 秒片段播放。
-- 片段播完后默认顺延到后续 30 秒，也可切换为自动连刷下一段。
-- 支持暂停、长按倍速、沉浸模式、切到全片、定位所在目录，以及返回后继续播放原片段。
-- 本地信息流与网盘信息流的队列、历史和偏好相互隔离。
+- Reuses the original feed's vertical-swipe interaction and picks a random 30-second clip from each video.
+- When a clip ends, playback can extend to the next 30 seconds by default or switch to auto-advancing to the next clip.
+- Supports pause, long-press playback speed, immersive mode, switching to the full video, locating the current folder, and resuming the original clip after returning.
+- Local feed queues, history, and preferences are separate from the cloud-drive feed.
 
-### 图片浏览
+### Image browsing
 
-- 图片和视频可在同一目录中混排显示，也可单独筛选图片。
-- 相册支持左右翻页、双击缩放、双指缩放以及 GIF 动图。
-- 原图只临时缓存到应用私有目录，退出查看后清理，不写入网盘图片缓存。
-- 服务端按目录控制是否共享图片。如果看不到图片，请在服务端管理页确认对应目录已开启「共享图片」。
+- Images and videos can be displayed together in a folder, or filtered to images only.
+- The gallery supports left/right paging, double-tap zoom, pinch zoom, and GIF animation.
+- Original images are cached only temporarily in the app's private directory and removed when the viewer closes; they are not written to the cloud-drive image cache.
+- Image sharing is enabled per folder on the server. If images do not appear, check that **Share images** is enabled for that folder in the server admin page.
 
-### 独立使用与数据隔离
+### Separate app and data isolation
 
-- 使用独立包名 `dev.piko.lan`，可与原版 Piko 同时安装。
-- 本地服务器入口与原 PikPak 入口分开，播放队列、播放历史和缓存互不混用。
-- 本地服务器的设备凭据使用 Android Keystore 加密保存，不会写入 URL、日志或网盘同步。
-- 原项目的 PikPak 入口和既有功能保持可用。
+- Uses the app ID `dev.piko.lan`, so it can be installed alongside the original Piko app.
+- The local-server entry and the PikPak entry are separate; playback queues, history, and caches are not mixed.
+- Local-server device credentials are encrypted with Android Keystore and are never written to URLs, logs, or cloud-drive sync.
+- The original PikPak entry and existing features remain available.
 
-## 原项目功能
+## Original project features
 
-本分支完整保留原项目的既有功能，未移除或改变原项目入口；本 README 不重复介绍这些功能。原项目功能的具体说明、使用方式和更新日志请查看 [NihilDigit/piko](https://github.com/NihilDigit/piko)。
+This fork preserves all existing features and entry points of the original project. This README does not repeat their documentation; see [NihilDigit/piko](https://github.com/NihilDigit/piko) for the original project's feature descriptions, usage, and release notes.
 
-## 许可与致谢
+## License and credits
 
-本项目源代码沿用 [AGPL-3.0-or-later](LICENSE)。原项目代码、设计与既有功能的版权归原作者及贡献者所有；本分支新增的局域网功能同样以 AGPL-3.0-or-later 发布。Android 包内的 mpv 和 FFmpeg 按 GPLv3 构建。
+This project's source code is licensed under [AGPL-3.0-or-later](LICENSE). Copyright for the original project's code, design, and existing features belongs to the original authors and contributors. The LAN features added by this fork are also released under AGPL-3.0-or-later. mpv and FFmpeg inside the Android package are built under GPLv3.
 
-原项目：[NihilDigit/piko](https://github.com/NihilDigit/piko)
-配套服务端：[xqcherry/piko-server](https://github.com/xqcherry/piko-server)
+Original project: [NihilDigit/piko](https://github.com/NihilDigit/piko)
+Companion server: [xqcherry/piko-server](https://github.com/xqcherry/piko-server)
