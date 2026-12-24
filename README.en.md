@@ -17,7 +17,7 @@ Run [Piko LAN Server](https://github.com/xqcherry/piko-server) on your computer 
 
 | Local gallery | Video feed | Image viewer |
 | :---: | :---: | :---: |
-| <img src="docs/screenshots/lan/gallery.png" width="220" alt="Filter images and videos in a shared folder"> | <img src="docs/screenshots/lan/feed.png" width="220" alt="Swipe vertically between videos and open the full video"> | <img src="docs/screenshots/lan/viewer.png" width="220" alt="Page through shared original images"> |
+| ![Filter images and videos in a shared folder](docs/screenshots/lan/gallery.png) | ![Swipe vertically between videos and open the full video](docs/screenshots/lan/feed.png) | ![Page through shared original images](docs/screenshots/lan/viewer.png) |
 
 ## Download and install
 

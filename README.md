@@ -17,7 +17,7 @@
 
 | 本地瀑布流 | 视频信息流 | 原图浏览 |
 | :---: | :---: | :---: |
-| <img src="docs/screenshots/lan/gallery.png" width="220" alt="按类型筛选共享目录中的图片和视频"> | <img src="docs/screenshots/lan/feed.png" width="220" alt="上下滑动切换视频，点按播放全片"> | <img src="docs/screenshots/lan/viewer.png" width="220" alt="左右翻页查看共享原图"> |
+| ![按类型筛选共享目录中的图片和视频](docs/screenshots/lan/gallery.png) | ![上下滑动切换视频，点按播放全片](docs/screenshots/lan/feed.png) | ![左右翻页查看共享原图](docs/screenshots/lan/viewer.png) |
 
 ## 下载与安装
 
