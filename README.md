@@ -1,6 +1,6 @@
-<p align="right"><b>简体中文</b> | <a href="README.en.md">English</a></p>
-
 # Piko LAN 客户端
+
+简体中文 | [English](README.en.md)
 
 > 本项目基于 [NihilDigit/piko](https://github.com/NihilDigit/piko) 二次开发，非官方版本。感谢原作者 NihilDigit 和所有 Piko 贡献者。
 >
@@ -15,7 +15,9 @@
 
 在电脑上运行 [Piko LAN 服务端](https://github.com/xqcherry/piko-server) 并添加共享目录。手机和电脑连接同一局域网后，在客户端打开「本地服务器」→「添加服务器」，扫码或手动配对即可。
 
-![Piko LAN 客户端界面](docs/screenshots/lan/gallery.png)
+<p align="center">
+  <img src="docs/screenshots/lan/gallery.png" width="360" alt="Piko LAN 客户端界面">
+</p>
 
 ## 下载与安装
 

@@ -1,6 +1,6 @@
-<p align="right"><a href="README.md">简体中文</a> | <b>English</b></p>
-
 # Piko LAN Client
+
+[简体中文](README.md) | English
 
 > This project is an unofficial fork based on [NihilDigit/piko](https://github.com/NihilDigit/piko). Thanks to NihilDigit and all Piko contributors.
 >
@@ -15,7 +15,9 @@
 
 Run [Piko LAN Server](https://github.com/xqcherry/piko-server) on your computer and add shared folders. With the phone and computer on the same LAN, open **Local Server → Add Server** in the client and pair by QR code or manually.
 
-![Piko LAN Client interface](docs/screenshots/lan/gallery.png)
+<p align="center">
+  <img src="docs/screenshots/lan/gallery.png" width="360" alt="Piko LAN Client interface">
+</p>
 
 ## Download and install
 
