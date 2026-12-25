@@ -95,6 +95,12 @@ The signed release APK is written to `app/build/outputs/apk/release/`. Do not co
 - Original images are cached only temporarily in the app's private directory and removed when the viewer closes; they are not written to the cloud-drive image cache.
 - Image sharing is enabled per folder on the server. If images do not appear, check that **Share images** is enabled for that folder in the server admin page.
 
+### Folder previews and quick access
+
+- Folder rows and shared-folder cards show up to four direct child thumbnails; images appear only when image sharing is enabled for that shared folder. If no preview is available, the normal folder icon remains.
+- Pin folders or shared-folder roots from the list to add them to the quick access strip; tap to open and long-press to unpin.
+- Quick access pins are stored on this device per server. Opening a pinned folder and pressing Back returns to the previous folder and scroll position.
+
 ### Separate app and data isolation
 
 - Uses the app ID `dev.piko.lan`, so it can be installed alongside the original Piko app.
