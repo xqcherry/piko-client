@@ -19,15 +19,20 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.outlined.Checklist
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.VideoFile
 import androidx.compose.material.icons.outlined.VideoLibrary
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -41,6 +46,7 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -60,10 +66,15 @@ import dev.piko.ui.components.FullScreenLoading
 import dev.piko.ui.components.PikoEmptyState
 import dev.piko.ui.components.PikoErrorState
 import dev.piko.ui.components.PikoScaffold
+import dev.piko.ui.components.PikoSnackbarHost
 import dev.piko.ui.components.PikoTopBar
 import dev.piko.ui.components.iconBarItem
+import dev.piko.ui.components.showError
 import dev.piko.ui.format.formatDurationMillis
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.io.IOException
 
 /** Keep the parent cursor and scroll position when opening a subfolder or a movie. */
@@ -140,6 +151,14 @@ internal class ServerFolder(
     }
 }
 
+private data class FavoriteJump(
+    val savedPath: List<ServerFolder>,
+    val savedIndex: Int,
+    val savedOffset: Int,
+    val targetId: String,
+    val targetDepth: Int,
+)
+
 internal fun refreshText() = tr("刷新", "Refresh", "更新", "새로고침", "重新整理")
 
 @Composable
@@ -147,8 +166,14 @@ internal fun ServerBrowser(server: SavedServer, storage: ServerStorage, onExit: 
     val media = remember(server) { ServerMedia(ServerApi(server)) }
     val api = media.api
     val history = remember(server) { storage.history(server) }
+    val scope = rememberCoroutineScope()
+    val snackbar = remember { SnackbarHostState() }
+    val favoritesStore = remember(server) { storage.favorites(server) }
+    val favoriteLock = remember(server) { Mutex() }
+    val libraryScroll = remember { LazyListState() }
     DisposableEffect(media) { onDispose { media.close() } }
     val path = remember { mutableStateListOf<ServerFolder>() }
+    val jumps = remember(server) { mutableStateListOf<FavoriteJump>() }
     val folder = path.lastOrNull()
     val revoked by api.revoked.collectAsStateWithLifecycle()
     var libraries by remember { mutableStateOf<List<Library>?>(null) }
@@ -157,8 +182,143 @@ internal fun ServerBrowser(server: SavedServer, storage: ServerStorage, onExit: 
     var playing by remember { mutableStateOf<Media?>(null) }
     var feed by remember { mutableStateOf<ServerReel?>(null) }
     var album by remember { mutableStateOf<ServerAlbum?>(null) }
+    var favorites by remember(server) { mutableStateOf(emptyList<FavoriteFolder>()) }
+    var favoritesLoaded by remember(server) { mutableStateOf(false) }
+    var openingFavorite by remember(server) { mutableStateOf<String?>(null) }
     val root = path.firstOrNull()?.id
     val library = libraries?.firstOrNull { it.id == root }
+    val pinnedIds = remember(favorites) { favorites.mapTo(hashSetOf()) { it.folderId } }
+
+    suspend fun replaceFavorites(transform: (List<FavoriteFolder>) -> List<FavoriteFolder>) {
+        favoriteLock.withLock {
+            val updated = transform(favorites)
+            if (updated == favorites) return@withLock
+            try {
+                favoritesStore.save(updated)
+                favorites = updated
+            } catch (e: Exception) {
+                val issue = e.problem()
+                scope.launch { snackbar.showError(issue.message()) }
+            }
+        }
+    }
+
+    fun toggleFavorite(target: FavoriteFolder) {
+        scope.launch {
+            replaceFavorites { current ->
+                if (current.any { it.folderId == target.folderId }) {
+                    ServerFavoritesCodec.remove(current, target.folderId)
+                } else {
+                    ServerFavoritesCodec.add(current, target)
+                }
+            }
+        }
+    }
+
+    fun removeFavorite(target: FavoriteFolder) {
+        scope.launch {
+            replaceFavorites { ServerFavoritesCodec.remove(it, target.folderId) }
+        }
+    }
+
+    fun offerRemoveFavorite(target: FavoriteFolder) {
+        scope.launch {
+            val result = snackbar.showError(
+                tr(
+                    "收藏的文件夹已不存在，可从快速访问移除",
+                    "This pinned folder is no longer available. Remove it from quick access?",
+                    "固定したフォルダが見つかりません。クイックアクセスから外しますか？",
+                    "고정한 폴더를 찾을 수 없습니다. 빠른 액세스에서 제거할까요?",
+                    "釘選的資料夾已不存在，可從快速存取移除",
+                ),
+                actionLabel = removeText(),
+            )
+            if (result == SnackbarResult.ActionPerformed) {
+                replaceFavorites { ServerFavoritesCodec.remove(it, target.folderId) }
+            }
+        }
+    }
+
+    fun currentCrumbs(): List<FolderCrumb> {
+        val rootId = path.firstOrNull()?.id ?: return emptyList()
+        val rootName = libraries?.firstOrNull { it.id == rootId }?.name ?: path.first().title
+        return path.mapIndexed { index, entry ->
+            FolderCrumb(entry.id, if (index == 0) rootName else entry.title)
+        }
+    }
+
+    fun favoriteForFolder(file: Media): FavoriteFolder {
+        val crumbs = currentCrumbs()
+        return FavoriteFolder(
+            folderId = file.id,
+            name = file.name,
+            libraryId = crumbs.first().id,
+            crumbs = crumbs + FolderCrumb(file.id, file.name),
+        )
+    }
+
+    fun favoriteForLibrary(library: Library) = FavoriteFolder(
+        folderId = library.id,
+        name = library.name,
+        libraryId = library.id,
+        crumbs = listOf(FolderCrumb(library.id, library.name)),
+    )
+
+    fun openFavorite(favorite: FavoriteFolder) {
+        if (openingFavorite != null) return
+        openingFavorite = favorite.folderId
+        scope.launch {
+            try {
+                var resolved: FolderPath? = null
+                if (api.supportsFolderPath) {
+                    try {
+                        resolved = api.folderPath(favorite.folderId)
+                    } catch (e: Exception) {
+                        if (e.problem() == Problem.MISSING) {
+                            offerRemoveFavorite(favorite)
+                            return@launch
+                        }
+                    }
+                }
+                val crumbs = resolved?.crumbs ?: favorite.crumbs
+                val libraryId = resolved?.libraryId ?: favorite.libraryId
+                val rootLibrary = libraries?.firstOrNull { it.id == libraryId }
+                if (crumbs.isEmpty() || crumbs.first().id != libraryId ||
+                    crumbs.last().id != favorite.folderId || rootLibrary == null
+                ) {
+                    offerRemoveFavorite(favorite)
+                    return@launch
+                }
+                val stack = crumbs.mapIndexed { index, crumb ->
+                    ServerFolder(crumb.id, if (index == 0) rootLibrary.name else crumb.name)
+                }
+                val refreshed = favorite.copy(
+                    name = crumbs.last().name,
+                    libraryId = libraryId,
+                    crumbs = crumbs.map { FolderCrumb(it.id, it.name) },
+                )
+                if (path.lastOrNull()?.id != favorite.folderId) {
+                    jumps.add(FavoriteJump(
+                        savedPath = path.toList(),
+                        savedIndex = libraryScroll.firstVisibleItemIndex,
+                        savedOffset = libraryScroll.firstVisibleItemScrollOffset,
+                        targetId = favorite.folderId,
+                        targetDepth = stack.size,
+                    ))
+                    path.clear()
+                    path.addAll(stack)
+                }
+                if (refreshed != favorite) {
+                    replaceFavorites { current -> ServerFavoritesCodec.update(current, refreshed) }
+                }
+            } catch (e: Exception) {
+                val issue = e.problem()
+                scope.launch { snackbar.showError(issue.message()) }
+            } finally {
+                openingFavorite = null
+            }
+        }
+    }
 
     suspend fun updateLibraries() {
         val updated = api.libraries()
@@ -170,6 +330,7 @@ internal fun ServerBrowser(server: SavedServer, storage: ServerStorage, onExit: 
             feed = null
             playing = null
             path.clear()
+            jumps.clear()
             media.clearCovers()
         } else if (current != null && previous != null && previous.includeImages != current.includeImages) {
             // A shared folder may have been changed from the computer with the viewer open.
@@ -191,11 +352,36 @@ internal fun ServerBrowser(server: SavedServer, storage: ServerStorage, onExit: 
             playing != null -> playing = null
             feed != null -> feed = null
             folder?.selecting == true -> folder.toggleSelection()
-            path.isNotEmpty() -> feed = path.removeAt(path.lastIndex).fromFeed
-            else -> onExit()
+            else -> {
+                val jump = jumps.lastOrNull()
+                if (jump != null && path.size == jump.targetDepth &&
+                    path.lastOrNull()?.id == jump.targetId
+                ) {
+                    jumps.removeAt(jumps.lastIndex)
+                    path.clear()
+                    path.addAll(jump.savedPath)
+                    if (jump.savedPath.isEmpty()) {
+                        scope.launch { libraryScroll.scrollToItem(jump.savedIndex, jump.savedOffset) }
+                    }
+                } else if (path.isNotEmpty()) {
+                    feed = path.removeAt(path.lastIndex).fromFeed
+                } else {
+                    onExit()
+                }
+            }
         }
     }
     BackHandler { back() }
+    LaunchedEffect(server) {
+        try {
+            favorites = favoritesStore.load()
+        } catch (e: Exception) {
+            val issue = e.problem()
+            scope.launch { snackbar.showError(issue.message()) }
+        } finally {
+            favoritesLoaded = true
+        }
+    }
     LaunchedEffect(api, reload) {
         failure = null
         if (path.isEmpty()) libraries = null
@@ -250,7 +436,6 @@ internal fun ServerBrowser(server: SavedServer, storage: ServerStorage, onExit: 
         ServerMovie(media, history, item, onBack = ::back)
         return
     }
-    val libraryScroll = remember { LazyListState() }
     PikoScaffold(
         topBar = {
             PikoTopBar(
@@ -271,10 +456,20 @@ internal fun ServerBrowser(server: SavedServer, storage: ServerStorage, onExit: 
                 },
             )
         },
+        snackbarHost = { PikoSnackbarHost(snackbar) },
     ) { insets ->
         Box(Modifier.fillMaxSize().padding(insets), contentAlignment = Alignment.TopCenter) {
             when {
+                !favoritesLoaded -> FullScreenLoading()
                 folder != null -> Column(Modifier.widthIn(max = 1240.dp).fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+                    if (favorites.isNotEmpty()) {
+                        ServerQuickAccessStrip(
+                            favorites = favorites,
+                            activeId = folder.id,
+                            onOpen = ::openFavorite,
+                            onRemove = ::removeFavorite,
+                        )
+                    }
                     FolderToolbar(
                         folder = folder,
                         showFilters = library?.includeImages == true,
@@ -291,7 +486,12 @@ internal fun ServerBrowser(server: SavedServer, storage: ServerStorage, onExit: 
                             feed = ServerReel(api, folder.id, folder.title, if (folder.selecting) folder.selection.values.toList() else null)
                         },
                     )
-                    FolderContents(media, folder) { file ->
+                    FolderContents(
+                        media = media,
+                        folder = folder,
+                        pinnedFolders = pinnedIds,
+                        onToggleFavorite = { file -> toggleFavorite(favoriteForFolder(file)) },
+                    ) { file ->
                         when {
                             folder.selecting -> folder.select(file)
                             file.folder -> path.add(ServerFolder(file.id, file.name, initialFilter = folder.filter))
@@ -307,25 +507,54 @@ internal fun ServerBrowser(server: SavedServer, storage: ServerStorage, onExit: 
                     modifier = Modifier.fillMaxSize(),
                     actionText = refreshText(), onActionClick = { reload++ },
                 )
-                else -> LazyColumn(
-                    modifier = Modifier.widthIn(max = 840.dp).fillMaxSize(),
-                    state = libraryScroll,
-                    contentPadding = PaddingValues(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    items(libraries.orEmpty(), key = { it.id }) { library ->
-                        Surface(
-                            onClick = { path.add(ServerFolder(library.id, library.name)) },
-                            shape = MaterialTheme.shapes.large,
-                            color = MaterialTheme.colorScheme.surfaceContainer,
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Row(Modifier.padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Outlined.VideoLibrary, null, Modifier.size(34.dp), tint = MaterialTheme.colorScheme.primary)
-                                Column(Modifier.padding(start = 16.dp)) {
-                                    Text(library.name, style = MaterialTheme.typography.titleMedium)
-                                    Text(library.details(api.supportsImages), style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                else -> Column(Modifier.widthIn(max = 840.dp).fillMaxSize()) {
+                    if (favorites.isNotEmpty()) {
+                        ServerQuickAccessStrip(
+                            favorites = favorites,
+                            activeId = null,
+                            onOpen = ::openFavorite,
+                            onRemove = ::removeFavorite,
+                        )
+                    }
+                    LazyColumn(
+                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                        state = libraryScroll,
+                        contentPadding = PaddingValues(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        items(libraries.orEmpty(), key = { it.id }) { library ->
+                            val pinned = library.id in pinnedIds
+                            Surface(
+                                onClick = { path.add(ServerFolder(library.id, library.name)) },
+                                shape = MaterialTheme.shapes.large,
+                                color = MaterialTheme.colorScheme.surfaceContainer,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Row(Modifier.padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Box(Modifier.size(width = 104.dp, height = 64.dp).clip(MaterialTheme.shapes.medium)) {
+                                        ServerFolderPreview(
+                                            media,
+                                            library.previews,
+                                            Modifier.fillMaxSize(),
+                                            fallbackIcon = Icons.Outlined.VideoLibrary,
+                                            iconSize = 34.dp,
+                                        )
+                                    }
+                                    Column(Modifier.padding(start = 16.dp).weight(1f)) {
+                                        Text(library.name, style = MaterialTheme.typography.titleMedium)
+                                        Text(library.details(api.supportsImages), style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                    IconButton(
+                                        onClick = { toggleFavorite(favoriteForLibrary(library)) },
+                                        modifier = Modifier.size(40.dp),
+                                    ) {
+                                        Icon(
+                                            if (pinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,
+                                            contentDescription = if (pinned) unpinFolderText() else pinFolderText(),
+                                            tint = if (pinned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -350,7 +579,13 @@ private fun Library.details(supportsImages: Boolean) = when (status) {
 }
 
 @Composable
-internal fun FolderContents(media: ServerMedia, folder: ServerFolder, onClick: (Media) -> Unit) {
+internal fun FolderContents(
+    media: ServerMedia,
+    folder: ServerFolder,
+    pinnedFolders: Set<String>,
+    onToggleFavorite: (Media) -> Unit,
+    onClick: (Media) -> Unit,
+) {
     if (folder.locating) {
         val problem = folder.problem
         if (problem != null) PikoErrorState(problem.message(), { folder.problem = null }, Modifier.fillMaxSize())
@@ -417,10 +652,14 @@ internal fun FolderContents(media: ServerMedia, folder: ServerFolder, onClick: (
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(Modifier.size(width = 104.dp, height = 64.dp).clip(MaterialTheme.shapes.medium)) {
-                    ServerThumbnail(media, file, Modifier.fillMaxSize())
+                    if (file.folder) {
+                        ServerFolderPreview(media, file.previews, Modifier.fillMaxSize())
+                    } else {
+                        ServerThumbnail(media, file, Modifier.fillMaxSize())
+                    }
                     if (folder.selecting && file.video) SelectionMark(file.id in folder.selection)
                 }
-                Column(Modifier.padding(start = 14.dp)) {
+                Column(Modifier.padding(start = 14.dp).weight(1f)) {
                     Text(file.name, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     if (!file.folder) {
                         val type = when {
@@ -430,6 +669,19 @@ internal fun FolderContents(media: ServerMedia, folder: ServerFolder, onClick: (
                         }
                         val resolution = if (file.width > 0 && file.height > 0) "    ${file.width} × ${file.height}" else ""
                         Text(type + resolution, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                if (file.folder && !folder.selecting) {
+                    val pinned = file.id in pinnedFolders
+                    IconButton(
+                        onClick = { onToggleFavorite(file) },
+                        modifier = Modifier.size(40.dp),
+                    ) {
+                        Icon(
+                            if (pinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,
+                            contentDescription = if (pinned) unpinFolderText() else pinFolderText(),
+                            tint = if (pinned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
                 }
             }

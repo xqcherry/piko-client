@@ -36,22 +36,27 @@ internal class ServerMedia(val api: ServerApi) : AutoCloseable {
 
     fun clearCovers() = covers.evictAll()
 
-    suspend fun cover(item: Media): ImageBitmap? {
+    private suspend fun cover(key: String, fetch: suspend () -> ByteArray): ImageBitmap? {
         if (api.revoked.value) throw ServerException(Problem.REVOKED)
-        covers.get(item.cacheKey)?.let { return it }
+        covers.get(key)?.let { return it }
         return thumbnails.withPermit {
-            covers.get(item.cacheKey)?.let { return@withPermit it }
-            val bytes = api.thumbnail(item)
+            covers.get(key)?.let { return@withPermit it }
+            val bytes = fetch()
             withContext(Dispatchers.Default) {
                 val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                 BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
                 if (options.outWidth !in 1..1024 || options.outHeight !in 1..1024) return@withContext null
                 BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()?.also {
-                    covers.put(item.cacheKey, it)
+                    covers.put(key, it)
                 }
             }
         }
     }
+
+    suspend fun cover(item: Media): ImageBitmap? = cover(item.cacheKey) { api.thumbnail(item) }
+
+    suspend fun preview(preview: MediaPreview): ImageBitmap? =
+        cover("${preview.id}:${preview.version}") { api.thumbnail(preview.id, preview.version) }
 
     suspend fun block(item: Media, start: Long): ByteArray {
         if (api.revoked.value) throw ServerException(Problem.REVOKED)

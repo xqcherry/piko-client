@@ -191,8 +191,12 @@ internal class ServerApi private constructor(
         return path
     }
 
-    suspend fun thumbnail(item: Media): ByteArray =
-        fetch(request("thumbnail/${safeId(item.id)}").header("If-Match", "\"${item.version}\""), 1024 * 1024)
+    suspend fun thumbnail(item: Media): ByteArray = thumbnail(item.id, item.version)
+
+    suspend fun thumbnail(id: String, version: String): ByteArray {
+        if (!version.matches(Regex("[a-zA-Z0-9_-]{1,80}"))) throw ServerException(Problem.UNSUPPORTED)
+        return fetch(request("thumbnail/${safeId(id)}").header("If-Match", "\"$version\""), 1024 * 1024)
+    }
 
     suspend fun range(item: Media, start: Long, length: Int): ByteArray {
         require(item.video && start >= 0 && length in 1..BLOCK_BYTES && start <= item.size - length)

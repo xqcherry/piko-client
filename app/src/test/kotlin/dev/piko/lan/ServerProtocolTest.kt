@@ -152,6 +152,30 @@ class ServerProtocolTest {
                 assertTrue(folder.items.any { it.folder })
                 assertTrue(files.items.none { it.folder })
                 assertEquals(lib.videos, files.items.size)
+                if (api.supportsFolderPreviews) {
+                    val previewed = folder.items.firstOrNull { it.folder && it.previews.isNotEmpty() }
+                    if (previewed != null) {
+                        val preview = previewed.previews.first()
+                        val cover = api.thumbnail(preview.id, preview.version)
+                        assertTrue(cover[0] == 0xff.toByte() && cover[1] == 0xd8.toByte())
+                        val stalePreview = runCatching {
+                            api.thumbnail(preview.id, "previous")
+                        }.exceptionOrNull()
+                        assertEquals(Problem.MISSING, (stalePreview as ServerException).problem)
+                    }
+                }
+                if (api.supportsFolderPath) {
+                    val rootPath = api.folderPath(lib.id)
+                    assertEquals(lib.id, rootPath.libraryId)
+                    assertEquals(listOf(lib.id), rootPath.crumbs.map { it.id })
+                    val previewed = folder.items.firstOrNull { it.folder && it.previews.isNotEmpty() }
+                    if (previewed != null) {
+                        val nested = api.folderPath(previewed.id)
+                        assertEquals(lib.id, nested.libraryId)
+                        assertEquals(lib.id, nested.crumbs.first().id)
+                        assertEquals(previewed.id, nested.crumbs.last().id)
+                    }
+                }
                 val item = files.items.first { it.size > BLOCK_BYTES }
                 val cover = api.thumbnail(item)
                 assertTrue(cover[0] == 0xff.toByte() && cover[1] == 0xd8.toByte())
