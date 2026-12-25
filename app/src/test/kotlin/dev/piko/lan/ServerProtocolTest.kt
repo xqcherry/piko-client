@@ -62,6 +62,58 @@ class ServerProtocolTest {
         assertFalse(saved.toString().contains(saved.token))
     }
 
+
+    @Test
+    fun oldServersRemainCompatibleWithFolderExtras() {
+        val info = serverJson.decodeFromString<ServerInfo>(
+            """{"serverId":"0123456789","name":"home","apiVersion":1}""",
+        )
+        assertFalse(info.supportsFolderPreviews)
+        assertFalse(info.supportsFolderPath)
+        val library = serverJson.decodeFromString<Library>(
+            """{"id":"library-id","name":"home","status":"ready","videos":2}""",
+        )
+        assertTrue(library.previews.isEmpty())
+        val folder = serverJson.decodeFromString<Media>(
+            """{"id":"folder-id","parentId":"library-id","name":"folder","kind":"folder"}""",
+        )
+        assertTrue(folder.previews.isEmpty())
+    }
+
+    @Test
+    fun folderPreviewAndPathPayloadsAreValidated() {
+        val folder = serverJson.decodeFromString<Media>(
+            """{"id":"folder-id","parentId":"library-id","name":"folder","kind":"folder","previews":[{"id":"media-id","kind":"video","version":"v1","width":1280,"height":720}]}""",
+        )
+        assertEquals(1, folder.previews.size)
+        validateFolderPreviews(folder.previews, mixedApi = false)
+        validateFolderPreviews(listOf(MediaPreview("media-id", "image", "v1", 10, 10)), mixedApi = true)
+        assertThrows(ServerException::class.java) {
+            validateFolderPreviews(listOf(MediaPreview("media-id", "image", "v1", 10, 10)), mixedApi = false)
+        }
+        assertThrows(ServerException::class.java) {
+            validateFolderPreviews(List(5) { MediaPreview("media-$it", "video", "v1", 10, 10) }, mixedApi = true)
+        }
+        assertThrows(ServerException::class.java) {
+            validateFolderPreviews(listOf(MediaPreview("media-id", "video", "bad version", 10, 10)), mixedApi = true)
+        }
+        assertThrows(ServerException::class.java) {
+            validateFolderPreviews(listOf(MediaPreview("media-id", "folder", "v1", 10, 10)), mixedApi = true)
+        }
+        assertThrows(ServerException::class.java) {
+            validateFolderPreviews(listOf(MediaPreview("media-id", "video", "v1", -1, 10)), mixedApi = true)
+        }
+        val path = FolderPath("library-id", listOf(FolderCrumb("library-id", "home"), FolderCrumb("folder-id", "folder")))
+        validateFolderPath(path, "folder-id")
+        assertThrows(ServerException::class.java) { validateFolderPath(path, "other-id") }
+        assertThrows(ServerException::class.java) {
+            validateFolderPath(FolderPath("library-id", listOf(FolderCrumb("library-id", "home"), FolderCrumb("folder-id", ""))), "folder-id")
+        }
+        assertThrows(ServerException::class.java) {
+            validateFolderPath(FolderPath("library-id", listOf(FolderCrumb("other-id", "home"), FolderCrumb("folder-id", "folder"))), "folder-id")
+        }
+    }
+
     @Test
     fun mediaPresentationAndVersionsStayIndependent() {
         val portrait = Media("f", "a", "片.mp4", "video", "v1", width = 1080, height = 1920)

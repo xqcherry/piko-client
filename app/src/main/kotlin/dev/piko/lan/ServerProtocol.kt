@@ -83,6 +83,8 @@ internal class ServerInfo(
     val name: String,
     val apiVersion: Int,
     val supportsImages: Boolean = false,
+    val supportsFolderPreviews: Boolean = false,
+    val supportsFolderPath: Boolean = false,
     val deviceId: String = "",
     val token: String = "",
 ) {
@@ -101,6 +103,7 @@ internal data class Library(
     val videos: Int,
     val images: Int = 0,
     val includeImages: Boolean = false,
+    val previews: List<MediaPreview> = emptyList(),
 )
 
 @Serializable
@@ -114,6 +117,15 @@ internal enum class MediaFilter(val wire: String) {
 }
 
 @Serializable
+internal data class MediaPreview(
+    val id: String,
+    val kind: String,
+    val version: String,
+    val width: Int = 0,
+    val height: Int = 0,
+)
+
+@Serializable
 internal data class Media(
     val id: String,
     val parentId: String,
@@ -125,6 +137,7 @@ internal data class Media(
     val width: Int = 0,
     val height: Int = 0,
     val parentName: String = "",
+    val previews: List<MediaPreview> = emptyList(),
 ) {
     val folder: Boolean get() = kind == "folder"
     val video: Boolean get() = kind == "video"
@@ -135,3 +148,33 @@ internal data class Media(
 
 @Serializable
 internal class MediaPage(val items: List<Media>, val nextCursor: String = "")
+
+@Serializable
+internal data class FolderCrumb(val id: String, val name: String)
+
+@Serializable
+internal data class FolderPath(val libraryId: String, val crumbs: List<FolderCrumb>)
+
+private val SERVER_ID = Regex("[a-zA-Z0-9_-]{1,64}")
+private val MEDIA_VERSION = Regex("[a-zA-Z0-9_-]{1,80}")
+
+internal fun validateFolderPreviews(previews: List<MediaPreview>, mixedApi: Boolean) {
+    if (previews.size > 4) throw ServerException(Problem.UNSUPPORTED)
+    previews.forEach { preview ->
+        if (!preview.id.matches(SERVER_ID) || (preview.kind != "video" && preview.kind != "image") ||
+            (preview.kind == "image" && !mixedApi) || !preview.version.matches(MEDIA_VERSION) ||
+            preview.width < 0 || preview.height < 0
+        ) throw ServerException(Problem.UNSUPPORTED)
+    }
+}
+
+internal fun validateFolderPath(path: FolderPath, expectedId: String) {
+    if (!path.libraryId.matches(SERVER_ID) || path.crumbs.isEmpty() || path.crumbs.size > 256 ||
+        path.crumbs.first().id != path.libraryId || path.crumbs.last().id != expectedId
+    ) throw ServerException(Problem.UNSUPPORTED)
+    path.crumbs.forEach {
+        if (!it.id.matches(SERVER_ID) || it.name.isBlank() || it.name.length > 1024) {
+            throw ServerException(Problem.UNSUPPORTED)
+        }
+    }
+}

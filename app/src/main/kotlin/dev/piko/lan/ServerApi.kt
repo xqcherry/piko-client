@@ -86,6 +86,10 @@ internal class ServerApi private constructor(
     val revoked = MutableStateFlow(false)
     @Volatile var supportsImages = false
         private set
+    @Volatile var supportsFolderPreviews = false
+        private set
+    @Volatile var supportsFolderPath = false
+        private set
     private val closed = AtomicBoolean()
     private val trust = PinnedIdentity(fingerprint)
     private val http = OkHttpClient.Builder()
@@ -130,12 +134,18 @@ internal class ServerApi private constructor(
         info.validate()
         if (info.serverId != serverId) throw ServerException(Problem.FINGERPRINT)
         supportsImages = info.supportsImages
+        supportsFolderPreviews = info.supportsFolderPreviews
+        supportsFolderPath = info.supportsFolderPath
     }
 
     suspend fun libraries(): List<Library> {
         val items = json<LibraryPage>(request("libraries")).items
         if (items.distinctBy { it.id }.size != items.size) throw ServerException(Problem.UNSUPPORTED)
-        items.forEach { safeId(it.id) }
+        items.forEach {
+            if (it.previews.isNotEmpty() && !supportsFolderPreviews) throw ServerException(Problem.UNSUPPORTED)
+            validateFolderPreviews(it.previews, mixedApi = it.includeImages)
+            safeId(it.id)
+        }
         return items
     }
 
@@ -168,8 +178,17 @@ internal class ServerApi private constructor(
                 file.size < 0 || file.durationMs < 0 || file.name.length > 1024 ||
                 (!file.folder && !file.version.matches(Regex("[a-zA-Z0-9_-]{1,80}")))
             ) throw ServerException(Problem.UNSUPPORTED)
+            if (file.previews.isNotEmpty() && !supportsFolderPreviews) throw ServerException(Problem.UNSUPPORTED)
+            validateFolderPreviews(file.previews, mixedApi)
         }
         return result
+    }
+
+    suspend fun folderPath(folderId: String): FolderPath {
+        if (!supportsFolderPath) throw ServerException(Problem.UNSUPPORTED)
+        val path = json<FolderPath>(request("folder-path/${safeId(folderId)}"))
+        validateFolderPath(path, folderId)
+        return path
     }
 
     suspend fun thumbnail(item: Media): ByteArray =
