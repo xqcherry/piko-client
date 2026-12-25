@@ -31,9 +31,13 @@ internal class ServerStorage(context: Context) {
     suspend fun remove(server: SavedServer) = withContext(Dispatchers.IO) {
         if (!store.edit().remove(server.serverId).commit()) throw ServerException(Problem.STORAGE)
         app.deleteSharedPreferences("lan_history_${server.serverId}")
+        app.deleteSharedPreferences("lan_favorites_${server.serverId}")
         Unit
     }
 
     fun history(server: SavedServer) =
         app.getSharedPreferences("lan_history_${server.serverId}", Context.MODE_PRIVATE)
+
+    fun favorites(server: SavedServer) =
+        ServerFavoritesStore(app.getSharedPreferences("lan_favorites_${server.serverId}", Context.MODE_PRIVATE))
 }
